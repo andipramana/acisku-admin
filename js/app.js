@@ -1240,15 +1240,20 @@
   const MB = (b) => (b / 1048576).toFixed(1) + ' MB';
   async function pgSinkron() {
     const o = await rpc('admin_sync_overview', { p_limit: 20 });
+    const s = await rpc('admin_shared_wallet_watch', { p_limit: 20 });
+    const sharedWallets = s.wallets.map((x) => `<tr><td><b>${esc(x.owner || '-')}</b><br><span class="hint mono">${esc(x.shared_wallet_id)}</span></td><td class="n">${x.members}</td><td class="n">${x.rows} (${x.percent}%)</td></tr>`).join('');
+    const sharedAccounts = s.accounts.map((x) => `<tr><td><b>${esc(x.email)}</b></td><td class="n">${x.rows} (${x.percent}%)</td></tr>`).join('');
     const largest = o.largest.map((x) => `<tr><td><b>${esc(x.email)}</b><br><span class="hint">${esc(x.tier)}</span></td><td class="n">${x.live_rows} (${x.rows_percent ?? 0}%)</td><td class="n">${x.total_rows}</td><td class="n">${MB(x.bytes)} (${x.bytes_percent ?? 0}%)</td></tr>`).join('');
     const writers = o.writers_today.map((x) => `<tr><td><b>${esc(x.email)}</b></td><td class="n">${x.rows}</td><td class="n">${x.push_rows}</td><td class="n">${x.replace_rows}</td><td class="n">${x.claude_rows}</td></tr>`).join('');
     const hits = o.hits.map((x) => `<tr><td>${when(x.at)}</td><td><b>${esc(x.email)}</b></td><td>${esc(x.kind)}</td><td class="hint">${esc(x.detail || '')}</td></tr>`).join('');
-    return `<h1>Pengaman sinkron</h1><p class="sub">Kuota per paket, batas kecepatan, dan batas isi untuk mode online dan Claude. Angkanya ada di Rilis dan pengaturan, Parameter (awalan sync_ dan mcp_write_rows_per_day), bisa diubah tanpa build. Akun yang kena batas tercatat 30 hari.</p>
+    return `<h1>Pengaman sinkron</h1><p class="sub">Kuota per paket, batas kecepatan, dan batas isi untuk mode online dan Claude. Angkanya ada di Rilis dan pengaturan, Parameter (awalan sync_, shared_ dan mcp_write_rows_per_day), bisa diubah tanpa build. Akun yang kena batas tercatat 30 hari.</p>
       <div class="card"><h3>Akun terbesar</h3><div class="tablewrap"><table><tr><th>Akun</th><th class="n">Baris hidup</th><th class="n">Total (tombstone)</th><th class="n">Ukuran</th></tr>${largest || '<tr><td colspan="4" class="hint">Belum ada.</td></tr>'}</table></div>
         <div style="margin-top:10px"><button class="btn sm sec" data-act="sync-recount">Hitung ulang semua penghitung</button></div></div>
       <div class="card"><h3>Paling sering menulis hari ini</h3><div class="tablewrap"><table><tr><th>Akun</th><th class="n">Baris</th><th class="n">Dorong</th><th class="n">Pindah/pulihkan</th><th class="n">Claude</th></tr>${writers || '<tr><td colspan="5" class="hint">Belum ada.</td></tr>'}</table></div></div>
       <div class="card"><h3>Kena batas (7 hari, ${o.hits_7d} kejadian)</h3><div class="tablewrap"><table><tr><th>Waktu</th><th>Akun</th><th>Jenis</th><th>Keterangan</th></tr>${hits || '<tr><td colspan="4" class="hint">Tidak ada.</td></tr>'}</table></div>
-        <p class="hint">Jenis: sync_quota_* (kuota penuh), content_* (isi melanggar batas), push_*, replace_* (kecepatan). Batas harian Claude: lihat kolom Claude di atas.</p></div>`;
+        <p class="hint">Jenis: sync_quota_* (kuota penuh), content_* (isi melanggar batas), push_*, replace_* (kecepatan). Batas harian Claude: lihat kolom Claude di atas.</p></div>
+      <div class="card"><h3>Wallet bersama di atas ${s.watch_percent}% kuota</h3><p class="hint">Kuota ${s.wallet_limit} catatan per wallet dan ${s.account_limit} per akun. Wallet terbesar sekarang ${s.largest_wallet_rows} catatan.</p><div class="tablewrap"><table><tr><th>Pemilik</th><th class="n">Anggota</th><th class="n">Catatan</th></tr>${sharedWallets || '<tr><td colspan="3" class="hint">Tidak ada.</td></tr>'}</table></div>
+        <div class="tablewrap" style="margin-top:10px"><table><tr><th>Akun</th><th class="n">Catatan di semua wallet bersama</th></tr>${sharedAccounts || '<tr><td colspan="2" class="hint">Tidak ada akun di atas batas pantau.</td></tr>'}</table></div></div>`;
   }
   async function syncRecount() {
     try {
