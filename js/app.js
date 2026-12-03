@@ -208,6 +208,7 @@
   async function pgRingkasan() {
     const [o, su, co, pf, sets] = await Promise.all([rpc('admin_overview'), rpc('admin_signups_per_day', { p_days: sumDays }), rpc('admin_ai_cost_per_day', { p_days: sumDays }), rpc('admin_profit_estimate', { p_days: 30 }), rpc('admin_get_settings')]);
     const ot30 = await rpc('admin_one_time_summary', { p_from: new Date(Date.now() - 30 * 86400e3).toISOString() });
+    const dbo = await rpc('admin_db_overview').catch(() => null);
     const y = Number(o.ai_cost_idr_yesterday || 0), t = Number(o.ai_cost_idr_today || 0);
     const delta = y > 0 ? Math.round(((t - y) / y) * 100) : null;
     const rel = o.release || {};
@@ -237,8 +238,14 @@
           <tr><td><b>Pendapatan bersih</b></td><td class="n"><b>${rp(Number(pf.net) + Number(ot30.net))}</b></td></tr>
           <tr><td>− Biaya AI (${num(pf.ai_calls)} permintaan)</td><td class="n">${rp(pf.ai_cost)}</td></tr>
           ${Number(pf.gift_accounts) ? `<tr><td class="hint">${chip('am', 'Gratis')} ${num(pf.gift_accounts)} akun hadiah: pendapatan Rp0, biaya AI-nya (${rp(pf.gift_ai_cost)}) tetap ikut dihitung di atas</td><td></td></tr>` : ''}</table></div></div></div>`;
+    const mb = (v) => (Number(v || 0) / 1048576).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB';
+    const dbCard = dbo ? `<div class="card" style="margin-bottom:14px"><h3>Database ${dbo.warn ? chip('red', 'melewati batas') : chip('gr', 'aman')}</h3>
+      <div class="grid g2"><div><div class="kpi"><div class="v ${dbo.warn ? 'down' : ''}">${mb(dbo.total_bytes)}</div><div class="l">Ukuran total (peringatan di ${mb(dbo.warn_bytes)})</div></div>
+        <p class="hint" style="margin-top:10px;line-height:1.5">Paket Free membatasi database 500 MB. Batas peringatan bisa diubah di <a href="#rilis">Rilis dan pengaturan</a> (db_size_warn_mb, dalam MB).</p></div>
+        <div class="tablewrap"><table><tr><th>5 tabel terbesar</th><th class="n">Total</th><th class="n">Tabel + isi besar</th><th class="n">Indeks</th></tr>${(dbo.tables || []).map((t) => `<tr><td>${esc(t.name)}<br><span class="hint">sekitar ${num(t.rows)} baris</span></td><td class="n"><b>${mb(t.total_bytes)}</b></td><td class="n">${mb(Number(t.table_bytes) + Number(t.toast_bytes))}</td><td class="n">${mb(t.index_bytes)}</td></tr>`).join('')}</table></div></div></div>` : '';
     return `<h1>Ringkasan</h1><p class="sub">Angka utama. Hari dihitung WIB. Biaya AI menghitung semua akun, termasuk akun uji dan sistem.</p>
       ${profitCard}
+      ${dbCard}
       <div class="grid g4" style="margin-bottom:14px">
         <div class="card kpi"><div class="v">${num(o.signups_total)}</div><div class="l">Pendaftar total</div><div class="d up">+${num(o.signups_today)} hari ini</div></div>
         <div class="card kpi"><div class="v">${num(Number(o.pro) + Number(o.max))}</div><div class="l">Pro / Max aktif</div><div class="d">${num(o.pro)} Pro · ${num(o.max)} Max</div></div>
