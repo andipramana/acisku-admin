@@ -131,6 +131,7 @@
     ['langganan', '⭐', 'Langganan', pgLangganan],
     ['kuota', '⏱️', 'Kuota AI', pgKuota],
     ['promo', '🎁', 'Promo', pgPromo],
+    ['claude', '🤖', 'Akses Claude', pgClaude],
     ['rilis', '🚀', 'Rilis & pengaturan', pgRilis],
   ];
   let session = null;
@@ -1182,6 +1183,51 @@
     } catch (e) { fail(e); }
   }
 
+  // ------------------------------------------------------------------ Akses Claude (tier, promo Pro, saklar tulis)
+  const wibFromLocal = (v) => (v ? new Date(v + ':00+07:00').toISOString() : null);
+  const wibText = (iso) => new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':');
+  async function pgClaude() {
+    const st = await rpc('admin_mcp_access');
+    const has = (t) => st.tiers.includes(t);
+    const now = st.promo_active
+      ? `Pro boleh sampai ${esc(wibText(st.promo_until))} WIB`
+      : (st.promo_until ? `Promo Pro sudah berakhir (${esc(wibText(st.promo_until))} WIB)` : 'Promo tidak aktif');
+    const who = st.tiers.map((t) => t[0].toUpperCase() + t.slice(1)).join(' + ');
+    return `<h1>Akses Claude</h1><p class="sub">Siapa yang boleh memakai connector Claude, promo Pro, dan saklar tulis. Server memakai jam servernya setiap panggilan. Akun Pro yang sudah tersambung tidak dicabut saat promo berakhir: hanya tool-nya yang ditolak. Setiap perubahan tercatat di log admin.</p>
+      <div class="card"><h3>Status sekarang</h3>
+        <p>Tier yang boleh: <b>${esc(who)}</b>. ${now}. ${st.write_enabled ? 'Claude boleh menulis.' : '<b>Claude hanya bisa membaca.</b>'}</p></div>
+      <div class="card"><h3>Pengaturan</h3>
+        <div class="field"><label>Tier yang boleh</label>
+          <label style="display:inline-flex;gap:6px;margin-right:16px"><input type="checkbox" id="cl-pro" ${has('pro') ? 'checked' : ''}> Pro</label>
+          <label style="display:inline-flex;gap:6px"><input type="checkbox" id="cl-max" ${has('max') ? 'checked' : ''}> Max</label></div>
+        <div class="field"><label>Promo Pro berakhir (tanggal dan jam, WIB)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="cl-until" type="datetime-local" value="${esc(st.promo_active ? wibLocal(st.promo_until) : '')}"><button class="btn sm sec" data-act="claude-clear">Hapus promo</button></div>
+          <p class="hint">Selama sebelum waktu ini, Pro boleh walaupun tidak dicentang di atas. Kosong: tidak ada promo.</p></div>
+        <div class="field"><label>Claude boleh menulis</label><span class="switch ${st.write_enabled ? 'on' : ''}" id="cl-write" data-act="promo-sw"></span>
+          <p class="hint">Mati: Claude hanya membaca. Semua tool tulis ditolak dengan pesan yang jelas.</p></div>
+        <button class="btn" data-act="claude-save">Simpan</button></div>`;
+  }
+  async function claudeSave() {
+    try {
+      const tiers = [$('#cl-pro').checked && 'pro', $('#cl-max').checked && 'max'].filter(Boolean);
+      if (!tiers.length) throw new Error('Pilih minimal satu tier.');
+      const until = wibFromLocal($('#cl-until').value);
+      if (until && new Date(until) <= new Date()) throw new Error('Akhir promo harus di masa depan (atau kosongkan).');
+      const write = $('#cl-write').classList.contains('on');
+      if (!confirm(`Simpan? Tier: ${tiers.join(' + ')}. ${until ? 'Promo Pro sampai ' + wibText(until) + ' WIB.' : 'Tanpa promo.'} Claude ${write ? 'boleh menulis' : 'hanya membaca'}.`)) return;
+      await rpc('admin_set_mcp_access', { p_tiers: tiers, p_promo_until: until, p_write_enabled: write });
+      toast('Akses Claude disimpan.'); route();
+    } catch (e) { fail(e); }
+  }
+  async function claudeClear() {
+    try {
+      const st = await rpc('admin_mcp_access');
+      if (!confirm('Hapus promo Pro? Pro yang tidak dicentang langsung ditolak.')) return;
+      await rpc('admin_set_mcp_access', { p_tiers: st.tiers, p_promo_until: null, p_write_enabled: st.write_enabled });
+      toast('Promo dihapus.'); route();
+    } catch (e) { fail(e); }
+  }
+
   // ------------------------------------------------------------------ Rilis & pengaturan
   async function pgRilis() {
     const [rel, flags, params, audit, sets] = await Promise.all([rpc('admin_get_release'), rpc('admin_list_flags'), rpc('admin_list_parameters'), rpc('admin_audit_list', { p_limit: 15 }), rpc('admin_get_settings')]);
@@ -1239,7 +1285,7 @@
       unmask: () => { unmask = !unmask; route(); },
       tier: () => tierModal(el.dataset.email, el.dataset.type), 'tier-save': () => tierSave(el.dataset.email),
       'ot-edit': () => otEdit(el), 'ot-save': () => otSave(el.dataset.id), 'ot-del': () => otDel(el.dataset.id), 'ot-filter': () => { otUi.from = $('#ot-from').value; otUi.to = $('#ot-to').value; route(); },
-      'promo-sw': () => el.classList.toggle('on'), 'promo-global': promoGlobalSave, 'promo-new': promoNewSave, 'promo-edit': () => promoEdit(el), 'promo-user-save': () => promoUserSave(el.dataset.id), 'promo-bulk': promoBulk, 'promo-bulk-save': promoBulkSave, 'promo-search': () => { promoUi.q = $('#pq').value.trim(); route(); },
+      'promo-sw': () => el.classList.toggle('on'), 'claude-save': claudeSave, 'claude-clear': claudeClear, 'promo-global': promoGlobalSave, 'promo-new': promoNewSave, 'promo-edit': () => promoEdit(el), 'promo-user-save': () => promoUserSave(el.dataset.id), 'promo-bulk': promoBulk, 'promo-bulk-save': promoBulkSave, 'promo-search': () => { promoUi.q = $('#pq').value.trim(); route(); },
       biz: () => bizModal(el.dataset.email), 'biz-save': () => bizSave(el.dataset.email),
       'cost-days': () => { cost.days = +el.dataset.v; route(); },
       'use-days': () => { usage.days = +el.dataset.v; usage.open = {}; route(); }, 'use-metric': () => { usage.metric = el.dataset.v; route(); }, 'use-sys': () => { usage.hideSys = !usage.hideSys; route(); }, 'use-open': () => { usage.open[el.dataset.k] = !usage.open[el.dataset.k]; route(); }, 'cost-own': () => { cost.hideOwn = !cost.hideOwn; route(); },
