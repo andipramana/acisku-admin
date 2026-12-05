@@ -69,7 +69,10 @@
   const isPlay = (r) => r.tier !== 'free' && r.tier_source === 'play' && !isPerk(r);
 
   // ------------------------------------------------------------------ numbers on top
+  // a period to compare with that holds fewer accounts than this gives a percent that says nothing
+  const MIN_BASE = 100;
   function delta(now, before, unit) {
+    if (Number(before) > 0 && Number(before) < MIN_BASE) return `<div class="d u-unk" title="Periode pembanding hanya ${num(before)} akun, persennya tidak berarti">pembanding hanya ${num(before)} akun</div>`;
     if (!Number(before)) return `<div class="d u-unk" title="Periode sebelumnya masih kosong, jadi persennya tidak bisa dihitung">belum ada pembanding</div>`;
     const v = ((Number(now) - Number(before)) / Number(before)) * 100;
     const flat = Math.abs(v) < 0.05;
@@ -81,6 +84,16 @@
     if (!t) return '';
     const tip = `Dihitung dari pengguna AI saja: ${num(t.now)} sekarang, ${num(t.before)} sebelumnya. Hanya jejak AI yang lengkap untuk kedua periode.`;
     return `<div title="${e(tip)}">${delta(t.now, t.before, unit).replace(/ title="[^"]*"/, '')}<div class="u-est">perkiraan, dari pemakaian AI</div></div>`;
+  }
+  // the accounts that came in during the range, as a plain number
+  const grown = (sum, days) => `<div class="d up">+${num(Number(sum.total) - Number(sum.total_before))} akun dalam ${days} hari</div>`;
+  // sign-ups per day: the last 30 full days against the 30 before them (today is still running, so it is left out)
+  function pace(series) {
+    const done = series.slice(0, -1), count = (rows) => rows.reduce((a, r) => a + Number(r.signups), 0);
+    if (done.length < 60) return '';
+    const now = count(done.slice(-30)), before = count(done.slice(-60, -30));
+    const each = (n) => (n / 30).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+    return `<div title="30 hari penuh terakhir dibanding 30 hari sebelumnya">${delta(now, before, 'per hari').replace(/ title="[^"]*"/, '')}<div class="u-est">${each(now)} per hari, sebelumnya ${each(before)}</div></div>`;
   }
   const kpi = (value, label, d) => `<div class="card kpi"><div class="v">${num(value)}</div><div class="l">${label}</div>${d}</div>`;
 
@@ -293,7 +306,7 @@
     const days = getRange();
     const data = reuse && reuse.days === days ? reuse : await Promise.all([
       A().rpc('admin_activity_summary', { p_days: days }),
-      A().rpc('admin_activity_series', { p_days: Math.min(365, days + 6) }), // 6 more days for the first averages
+      A().rpc('admin_activity_series', { p_days: Math.min(365, Math.max(days + 6, 61)) }), // 6 more days for the first averages, 61 for the pace of sign-ups
     ]).then(([sum, series]) => ({ days, sum, series }));
     reuse = null;
     summaryCache = data;
@@ -314,10 +327,10 @@
     return `<div class="u-page">
       <div class="u-head"><div><h1>Pengguna</h1><p class="sub">Satu baris per akun. Hari dihitung WIB. Gabungan halaman Pendaftar dan Pengguna.</p></div><div class="seg">${seg}</div></div>
       <div class="grid u-kpis u-mb">
-        ${kpi(sum.total, 'Total akun', delta(sum.total, sum.total_before, 'dari periode sebelumnya'))}
+        ${kpi(sum.total, 'Total akun', grown(sum, days))}
         ${kpi(sum.active7, 'Aktif 7 hari', trend(sum.trend7, 'dari 7 hari sebelumnya'))}
         ${kpi(sum.active30, 'Aktif 30 hari', trend(sum.trend30, 'dari 30 hari sebelumnya'))}
-        ${kpi(sum.signups, `Pendaftar ${days} hari`, delta(sum.signups, sum.signups_before, 'dari periode sebelumnya'))}
+        ${kpi(sum.signups, `Pendaftar ${days} hari`, pace(series))}
       </div>
       <div class="u-top u-mb">
         ${chartCard(sum, series, days)}
