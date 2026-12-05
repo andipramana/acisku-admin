@@ -50,14 +50,20 @@
     rare: ['bl', 'Mulai jarang', 'Mulai jarang: jejak terakhir 4 sampai 14 hari lalu'],
     sleep: ['am', 'Tidur', 'Tidur: jejak terakhir 15 sampai 30 hari lalu'],
     gone: ['red', 'Hilang', 'Hilang: jejak terakhir lebih dari 30 hari lalu'],
-    never: ['mu', 'Belum pernah pakai', 'Tidak ada jejak selain pendaftaran'],
+    never: ['mu', 'Tidak ada jejak sesudah daftar', 'Server tidak melihat aktivitas sesudah hari daftar. Pengguna offline versi lama yang tidak memakai AI juga masuk sini.'],
   };
   const TIERS = { free: 'Free', pro: 'Pro', max: 'Max' };
   const MODES = { online: ['gr', 'Online', 'Catatan disimpan di server'], offline: ['mu', 'Offline', 'Catatan hanya ada di HP'], old: ['am', 'Versi lama', 'Belum pernah kirim data perangkat'] };
   const statusChip = (s) => { const x = STATUS[s] || ['mu', s, '']; return chip(x[0], x[1], x[2]); };
   const modeChip = (m) => { const x = MODES[m] || ['mu', m, '']; return chip(x[0], x[1], x[2]); };
 
-  const WHY_OPEN = 'Versi lama tidak mengirim kapan app dibuka. Status memakai AI dan login.';
+  const WHY_OPEN = 'Versi lama tidak mengirim kapan app dibuka, dan tidak ada jejak lain sesudah hari daftar.';
+  // without a device report the latest trace of another kind stands in, named after where it comes from
+  const opened = (r) => {
+    if (r.last_seen_at) return ago(r.last_seen_at);
+    if (!r.last_active_at) return unknown(WHY_OPEN);
+    return `<span title="${e('Dari jejak lain, ' + full(r.last_active_at))}">${e(date(r.last_active_at))}<span class="hint"> · ${e(r.last_active_source || 'jejak lain')}</span></span>`;
+  };
   const WHY_STREAK = 'Streak hanya ada di HP. Terisi sesudah app 2.0.3 mengirim ping.';
   const NOTE_TIP = 'Akun online: dari waktu terakhir baris transaksi berubah di server. Akun offline: tanggal yang dikirim HP, mulai app 2.0.3.';
   const whyNote = (r) => (r.mode === 'offline' ? 'Offline: catatan hanya ada di HP. Terisi sesudah HP ini memakai app 2.0.3.' : 'Versi lama: server tidak menerima tanggal mencatat.');
@@ -222,7 +228,7 @@
     { label: 'Status', sort: 'last_active_at', cls: 'nw', title: 'Urutkan menurut aktivitas terakhir', cell: (r) => `${statusChip(r.status)}${r.last_active_at ? `<span class="hint" title="${e('Aktivitas terakhir ' + full(r.last_active_at))}">${daysText(r.last_active_at)}</span>` : ''}` },
     { label: 'Tier', sort: 'tier', cls: 'nw', cell: tierCell },
     { label: 'Mode', sort: 'mode', cls: 'nw', cell: modeCell },
-    { label: 'Terakhir buka', sort: 'last_seen_at', cls: 'nw', cell: (r) => (r.last_seen_at ? ago(r.last_seen_at) : unknown(WHY_OPEN)) },
+    { label: 'Terakhir buka', sort: 'last_seen_at', cls: 'nw', title: 'Dari laporan perangkat; tanpa itu dari jejak lain, dengan sumbernya. Urut menurut laporan perangkat.', cell: opened },
     { label: 'Tidak nyatat', sort: 'no_note_days', cls: 'n', title: NOTE_TIP + ' Klik untuk mengurutkan.', cell: noNote },
     { label: 'AI 7 / 30 hari', sort: 'ai_30', cls: 'n', title: 'Panggilan AI 7 dan 30 hari terakhir. Urut menurut 30 hari.', cell: aiCell },
     { label: 'Claude 30 hari', sort: 'claude_30', cls: 'n', title: 'Aksi lewat Claude 30 hari terakhir. Klik untuk mengurutkan.', cell: claudeCell },
@@ -261,7 +267,7 @@
     button.disabled = true;
     try {
       const rows = await window.AdminList.all(LIST);
-      const cols = [['user_id', 'user_id'], ['email', 'email'], ['nama', 'nama'], ['daftar', 'created_at'], ['status', 'status'], ['aktivitas_terakhir', 'last_active_at'], ['tier', 'tier'], ['sumber', 'source_label'], ['habis', 'expires_at'], ['perpanjang_otomatis', 'auto_renewing'],
+      const cols = [['user_id', 'user_id'], ['email', 'email'], ['nama', 'nama'], ['daftar', 'created_at'], ['status', 'status'], ['aktivitas_terakhir', 'last_active_at'], ['sumber_aktivitas', 'last_active_source'], ['tier', 'tier'], ['sumber', 'source_label'], ['habis', 'expires_at'], ['perpanjang_otomatis', 'auto_renewing'],
         ['mode', 'mode'], ['online_sejak', 'online_since'], ['versi', 'app_version'], ['perangkat', 'devices'], ['terakhir_buka', 'last_seen_at'], ['login_terakhir', 'last_sign_in_at'], ['terakhir_ubah_catatan', 'last_note_at'], ['hari_tidak_nyatat', 'no_note_days'], ['jumlah_catatan', 'records'], ['streak', 'streak'],
         ['ai_terakhir', 'ai_last_at'], ['ai_7', 'ai_7'], ['ai_30', 'ai_30'], ['biaya_ai_30_idr', 'ai_cost_30'], ['kuota_terpakai', 'quota_used'], ['kuota_batas', 'quota_limit'], ['claude_tersambung', 'claude_connected'], ['claude_terakhir', 'claude_last_at'], ['claude_30', 'claude_30'], ['punya_bisnis', 'has_business'], ['wallet_bersama', 'shared_wallets']];
       const cell = (k, v) => {
@@ -420,7 +426,7 @@
       ${box('Akun', kv([
         ['Daftar', `${e(date(r.created_at))} (${num(r.age_days)} hari)`],
         ['Login terakhir', r.last_sign_in_at ? ago(r.last_sign_in_at) : 'belum pernah'],
-        ['Terakhir buka app', r.last_seen_at ? ago(r.last_seen_at) : unknown(WHY_OPEN)],
+        ['Terakhir buka app', opened(r)],
         ['Terakhir ada perubahan catatan', r.last_note_at ? e(noteWhen(r)) : r.mode === 'online' ? 'belum ada catatan' : unknown(whyNote(r))],
         ['Hari tidak nyatat', noNote(r)],
         ['Jumlah catatan', r.records === null || r.records === undefined ? unknown('Hanya akun online') : num(r.records)],
