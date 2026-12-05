@@ -121,7 +121,6 @@
   // ------------------------------------------------------------------ app shell and routing
   const PAGES = [
     ['ringkasan', '📊', 'Ringkasan', pgRingkasan],
-    ['pendaftar', '👥', 'Pendaftar', pgPendaftar],
     ['pengumuman', '📢', 'Pengumuman', pgPengumuman],
     ['pengguna', '👤', 'Pengguna', pgPengguna],
     ['biaya', '💸', 'Biaya AI', pgBiaya],
@@ -146,24 +145,52 @@
     route();
   }
   let routeSeq = 0;
+  let rendering = false; // true while a page builds its HTML
+  let keepY = null; // set by redraw(): where to scroll back to
   async function route() {
     if (!session) return;
     const k = (location.hash || '#ringkasan').slice(1);
     const page = PAGES.find((p) => p[0] === k) || PAGES[0];
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === page[0]));
     const seq = ++routeSeq;
-    stopPlay(); afterRender = null;
+    const y = keepY; keepY = null;
+    stopPlay(); afterRender = null; rendering = true;
     $('#main').innerHTML = '<div class="loading">Memuat…</div>';
     try {
       const html = await page[3]();
-      if (seq === routeSeq) { $('#main').innerHTML = `<section class="page on">${html}</section>`; if (afterRender) { const f = afterRender; afterRender = null; f(); } }
+      if (seq !== routeSeq) return;
+      rendering = false;
+      $('#main').innerHTML = `<section class="page on">${html}</section>`;
+      if (afterRender) { const f = afterRender; afterRender = null; f(); }
+      if (y != null) window.scrollTo(0, y);
     } catch (e) {
-      if (seq === routeSeq) $('#main').innerHTML = `<div class="card"><h3>Gagal memuat</h3><p class="hint">${esc(e.message || e)}</p><button class="btn sec" data-act="reload">Coba lagi</button></div>`;
+      if (seq !== routeSeq) return;
+      rendering = false;
+      $('#main').innerHTML = `<div class="card"><h3>Gagal memuat</h3><p class="hint">${esc(e.message || e)}</p><button class="btn sec" data-act="reload">Coba lagi</button></div>`;
     }
+  }
+  // redraw the same page without losing the place (chart controls that sit far down a long page)
+  function redraw() { keepY = window.scrollY; route(); }
+  // run once the HTML being built is in the document (or right away when the page is already there)
+  function after(f) {
+    if (!rendering) { setTimeout(f, 0); return; }
+    const before = afterRender;
+    afterRender = before ? () => { before(); f(); } : f;
   }
   addEventListener('hashchange', route);
 
   // ------------------------------------------------------------------ shared pieces
+  // lists (js/list.js)
+  const lists = () => window.AdminList;
+  const unmaskTool = () => `<button class="btn sm sec" data-act="unmask">${unmask ? 'Sembunyikan email' : 'Tampilkan email'}</button>`;
+  const monoWho = (e) => `<span class="mono">${who(e)}</span>`;
+  const sub = (t) => `<br><span class="hint">${t}</span>`;
+  const listCard = (title, note, list, style) => `<div class="card"${style ? ` style="${style}"` : ''}><h3>${title}</h3>${note ? `<p class="hint">${note}</p>` : ''}${list}</div>`;
+  const dayText = (v) => (v ? new Date(v).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }) : '-');
+  const signedRp = (v) => `${Number(v) < 0 ? '−' : ''}${rp(Math.abs(v))}`;
+  const tierName = (t) => t[0].toUpperCase() + t.slice(1);
+  const tierOptions = (col) => ['free', 'pro', 'max'].map((t) => [t, tierName(t), [['eq', col, t]]]);
+
   // A chart: every bar has its number, and tapping a bar shows that day in full underneath.
   const charts = {};
   const longDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -494,7 +521,7 @@
       rpc('admin_signups_by_hour', { p_from: rangeFrom(sg.hour.range), p_to: null, p_dow: sg.hour.dow ? Number(sg.hour.dow) : null }),
       rpc('admin_signups_series', { p_from: null, p_to: null, p_bucket: 'day' }),
     ]);
-    afterRender = () => initPlay(allSer);
+    after(() => initPlay(allSer));
 
     // 1. per day, or per hour of one day
     const sItems = ser.map((r) => oneDay
@@ -548,7 +575,7 @@
     series: { type: 'bar', range: '14', day: '' },
     weekday: { type: 'bar', range: 'all', metric: 'total' },
     hour: { type: 'bar', range: 'all', metric: 'total', dow: '' },
-    list: { tier: 'all', sort: 'calls', range: '30', q: '', page: 0 },
+    list: { tier: 'all', range: '30' },
   };
   let aip = (() => {
     try { const v = JSON.parse(localStorage.getItem(AI_KEY) || 'null'); if (v && v.series && v.weekday && v.hour && v.list) return v; } catch (e) { /* none saved */ }
@@ -556,7 +583,6 @@
   })();
   const AI_FUNCTIONS = ['ai-chat', 'quick-add-categorize', 'category-icon-suggest', 'receipt-analyze', 'mutation-pdf-parse', 'scan-categorize', 'business-sale-parse'];
   const rpShort = (v) => (v >= 1e6 ? (v / 1e6).toFixed(1) + 'jt' : v >= 1000 ? (v / 1000).toFixed(1) + 'rb' : String(Math.round(v)));
-  const PAGE_SIZE = 50;
 
   const tierBadges = (r) => `${tierChip(r.subscription_type)}${r.is_gift ? ' ' + chip('am', 'Gratis') : ''}${r.is_system ? ' ' + chip('mu', 'Uji/sistem') : ''}${isPotential(r) ? ' ' + chip('bl', 'Potensial') : ''}${isLoyal(r) ? ' ' + chip('gr', 'Rajin') : ''}`;
   // keeps coming back: a streak of 7 or more days of AI use (customers only, not test or gifted accounts)
@@ -657,17 +683,46 @@
           <div class="tablewrap" style="margin-top:8px"><table><tr><th>Fitur</th><th class="n">Hit</th><th class="n">%</th><th class="n">Biaya</th><th class="n">%</th></tr>${fns || '<tr><td colspan="5" class="hint">Kosong.</td></tr>'}</table></div></div></div></div>`;
   }
 
+  // ---- every account with its AI use: server lists, to pick one account and as the tab "Daftar"
+  const aiUsersArgs = (range) => ({ p_from: rangeFrom(range), p_to: null, p_tier: 'all', p_q: null, p_sort: 'calls', p_limit: 100000, p_offset: 0, p_function: aip.fn || null });
+  const AI_LABEL_FILTER = {
+    key: 'label', label: 'Label', options: [
+      // "potential" is the rule of isPotential(), written for the server (the "or" of a PostgREST filter)
+      ['potensial', 'Potensial', [['eq', 'subscription_type', 'free'], ['is', 'is_gift', false], ['is', 'is_system', false], ['or', 'and(active_days.gte.3,calls.gte.15),max_day_calls.gte.5']]],
+      ['rajin', 'Rajin', [['gte', 'longest_streak', 7], ['is', 'is_gift', false], ['is', 'is_system', false]]],
+      ['gratis', 'Gratis (hadiah)', [['is', 'is_gift', true]]],
+      ['sistem', 'Uji/sistem', [['is', 'is_system', true]]],
+      ['asli', 'Tanpa uji/sistem', [['is', 'is_system', false]]],
+    ],
+  };
+  const aiAccountCol = { label: 'Akun', sort: 'account_key', cell: (r) => monoWho(r.account_key) };
+  const aiRegCol = { label: 'Daftar', sort: 'registered_at', cls: 'nw', cell: (r) => (r.registered_at ? esc(String(r.registered_at).slice(0, 10)) : '-') };
+  const aiLastCol = { label: 'Terakhir pakai', sort: 'last_call', cls: 'nw', cell: (r) => (r.last_call ? when(r.last_call) : '-') };
+  const aiPickCol = { label: '', cls: 'n', cell: (r) => `<button class="btn sm sec" data-act="ai-pick" data-email="${esc(r.account_key)}">Analisis</button>` };
+  const aiListBase = { unit: 'akun', rpc: 'admin_ai_users', search: ['account_key'], searchPlaceholder: 'cari email', date: 'registered_at', dateLabel: 'Daftar dari', sort: 'calls', desc: true, tie: 'account_key', empty: 'Tidak ada akun yang cocok.' };
+
   // ---- one chosen account
   async function aiUser() {
-    const quick = aip.account ? [] : await rpc('admin_ai_users', { p_from: rangeFrom('30'), p_to: null, p_tier: 'all', p_q: null, p_sort: 'calls', p_limit: 10, p_offset: 0, p_function: null });
-    const res = aip.uq ? await rpc('admin_find_users', { p_q: aip.uq }) : [];
-    const picker = `<div class="card" style="margin-bottom:14px"><h3>Pilih pengguna</h3>
-      <div class="searchrow"><input id="aiq" placeholder="email atau sebagian email" value="${esc(aip.uq || '')}"><button class="btn" data-act="ai-usearch">Cari</button><button class="btn sec" data-act="unmask">${unmask ? 'Sembunyikan email' : 'Tampilkan email'}</button></div>
-      ${res.length ? `<div class="tablewrap" style="margin-top:10px"><table>${res.map((u) => `<tr><td>${who(u.email)}</td><td>${tierChip(u.subscription_type)}${u.tier_source === 'gift' ? ' ' + chip('am', 'Gratis') : ''}</td><td class="n"><button class="btn sm" data-act="ai-pick" data-email="${esc(u.email)}">Analisis</button></td></tr>`).join('')}</table></div>` : ''}
-      ${quick.length ? `<p class="hint" style="margin:12px 0 6px">Paling aktif 30 hari terakhir</p><div class="tablewrap"><table>${quick.map((r) => `<tr><td class="mono">${who(r.account_key)}</td><td>${tierBadges(r)}</td><td class="n">${num(r.calls)} hit</td><td class="n"><button class="btn sm" data-act="ai-pick" data-email="${esc(r.account_key)}">Analisis</button></td></tr>`).join('')}</table></div>` : ''}</div>`;
-    if (!aip.account) return picker + '<div class="card"><p class="hint">Pilih pengguna di atas untuk melihat grafik pemakaiannya.</p></div>';
+    lists().define('aipick', {
+      ...aiListBase, args: () => aiUsersArgs('30'),
+      columns: [
+        aiAccountCol,
+        { label: 'Paket', sort: 'subscription_type', cell: (r) => tierBadges(r) },
+        aiRegCol,
+        { label: 'Hit 30 hari', sort: 'calls', cls: 'n', cell: (r) => num(r.calls) },
+        { label: 'Biaya 30 hari', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+        aiLastCol,
+        aiPickCol,
+      ],
+      filters: [{ key: 'paket', label: 'Paket', options: tierOptions('subscription_type') }, AI_LABEL_FILTER],
+      tools: unmaskTool,
+    });
+    const list = await lists().html('aipick');
+    const note = 'Semua akun, paling aktif 30 hari terakhir di atas.';
+    if (!aip.account) return listCard('Pilih pengguna', note, list, 'margin-bottom:14px') + '<div class="card"><p class="hint">Pilih pengguna di atas untuk melihat grafik pemakaiannya.</p></div>';
+    const picker = `<details class="card" style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700">Pilih pengguna lain</summary><p class="hint" style="margin-top:8px">${note}</p>${list}</details>`;
     const info = (await rpc('admin_ai_users', { p_from: null, p_to: null, p_tier: 'all', p_q: aip.account, p_sort: 'calls', p_limit: 5, p_offset: 0, p_function: null })).find((r) => r.account_key === aip.account.toLowerCase());
-    const header = info ? `<div class="card" style="margin-bottom:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b class="mono">${who(info.account_key)}</b>${tierBadges(info)}<span style="flex:1"></span><button class="btn sec sm" data-act="ai-clear">Ganti pengguna</button></div>
+    const header = info ? `<div class="card" style="margin-bottom:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b class="mono">${who(info.account_key)}</b>${tierBadges(info)}<span style="flex:1"></span><button class="btn sec sm" data-act="unmask">${unmask ? 'Sembunyikan email' : 'Tampilkan email'}</button><button class="btn sec sm" data-act="ai-clear">Ganti pengguna</button></div>
       <p class="hint" style="margin:8px 0 0">Daftar ${when(info.registered_at)} · terakhir masuk ${when(info.last_sign_in_at)} · terakhir pakai AI ${when(info.last_call)} · sepanjang waktu ${num(info.calls)} hit, ${rp(info.cost_idr)}</p></div>` : `<div class="card" style="margin-bottom:14px"><b class="mono">${who(aip.account)}</b> <button class="btn sec sm" data-act="ai-clear">Ganti pengguna</button></div>`;
     return picker + header + (await aiCharts(aip.account));
   }
@@ -675,23 +730,38 @@
   // ---- everybody, with tier labels
   async function aiList() {
     const L = aip.list;
-    const rows = await rpc('admin_ai_users', { p_from: rangeFrom(L.range), p_to: null, p_tier: L.tier, p_q: L.q || null, p_sort: L.sort, p_limit: PAGE_SIZE, p_offset: L.page * PAGE_SIZE, p_function: aip.fn || null });
-    const total = rows.length ? Number(rows[0].total_count) : 0;
-    const chips = (act, cur, list) => list.map(([v, t]) => `<button data-act="${act}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${t}</button>`).join('');
-    const SORTS = [['calls', 'Hit terbanyak'], ['cost', 'Biaya terbesar'], ['streak', 'Streak AI terpanjang'], ['current_streak', 'Streak AI yang sedang jalan'], ['active_days', 'Hari aktif terbanyak'], ['registered_asc', 'Paling awal mendaftar'], ['registered', 'Terbaru mendaftar'], ['max_day', 'Hit terbanyak dalam sehari'], ['avg_cost', 'Biaya per hit tertinggi'], ['last_call', 'Terakhir pakai']];
-    const body = rows.map((r) => `<tr class="clickrow" data-act="ai-pick" data-email="${esc(r.account_key)}" title="Klik untuk analisis akun ini"><td class="mono">${who(r.account_key)}</td><td>${tierBadges(r)}</td><td>${r.registered_at ? esc(String(r.registered_at).slice(0, 10)) : '—'}</td><td class="n">${num(r.calls)}</td><td class="n">${rp(r.cost_idr)}</td><td class="n">${Number(r.calls) ? rp(r.avg_cost_idr) : '—'}</td><td class="n">${num(r.active_days)}</td><td class="n">${num(r.max_day_calls)}</td><td class="n">${Number(r.longest_streak) ? `<b>${num(r.longest_streak)}</b> hari${Number(r.current_streak) ? `<br><span class="hint">sekarang ${num(r.current_streak)}</span>` : ''}` : '—'}</td><td>${r.last_call ? when(r.last_call) : '—'}</td><td class="n">${avgFmt(Number(r.share_cost) * 100)}%</td><td class="n"><button class="btn sm sec" data-act="ai-pick" data-email="${esc(r.account_key)}">Analisis</button></td></tr>`).join('');
-    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    lists().define('aiusers', {
+      ...aiListBase, args: () => ({ ...aiUsersArgs(aip.list.range), p_tier: aip.list.tier }),
+      columns: [
+        aiAccountCol,
+        { label: 'Paket', sort: 'subscription_type', cell: (r) => tierBadges(r) },
+        aiRegCol,
+        { label: 'Hit', sort: 'calls', cls: 'n', cell: (r) => num(r.calls) },
+        { label: 'Biaya', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+        { label: 'Biaya/hit', sort: 'avg_cost_idr', cls: 'n', cell: (r) => (Number(r.calls) ? rp(r.avg_cost_idr) : '-') },
+        { label: 'Hari aktif', sort: 'active_days', cls: 'n', cell: (r) => num(r.active_days) },
+        { label: 'Maks/hari', sort: 'max_day_calls', cls: 'n', cell: (r) => num(r.max_day_calls) },
+        { label: 'Streak AI', sort: 'longest_streak', cls: 'n', title: 'Streak AI terpanjang', cell: (r) => (Number(r.longest_streak) ? `<b>${num(r.longest_streak)}</b> hari` : '-') },
+        { label: 'Streak kini', sort: 'current_streak', cls: 'n', title: 'Streak AI yang sedang jalan', cell: (r) => (Number(r.current_streak) ? `${num(r.current_streak)} hari` : '-') },
+        aiLastCol,
+        { label: 'Porsi biaya', sort: 'share_cost', cls: 'n', cell: (r) => avgFmt(Number(r.share_cost) * 100) + '%' },
+        aiPickCol,
+      ],
+      filters: [AI_LABEL_FILTER],
+      rowAttr: (r) => `class="clickrow" data-act="ai-pick" data-email="${esc(r.account_key)}" title="Klik untuk analisis akun ini"`,
+      tools: () => `${unmaskTool()}<button class="btn sm sec" data-act="ai-csv">Unduh CSV</button>`,
+    });
+    const list = await lists().html('aiusers');
+    const chips = (act, cur, items) => items.map(([v, t]) => `<button data-act="${act}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${t}</button>`).join('');
     return `<div class="card"><h3>Daftar semua pengguna</h3>
       <p class="hint">Semua akun terdaftar dengan pemakaian AI-nya. <b>Potensial</b> = akun Free (bukan hadiah) yang sering memakai AI: aktif di minimal 3 hari dengan minimal 15 hit, atau pernah 5 hit atau lebih dalam sehari. Mereka calon pelanggan berbayar. <b>Rajin</b> = streak AI minimal 7 hari berturut-turut (pelanggan tetap). Streak dihitung dari seluruh riwayat, bukan dari rentang di bawah. Klik baris untuk menganalisis akunnya.</p>
       <div class="ctl">${ctl('Paket', seg(chips('ai-tier', L.tier, [['all', 'Semua'], ['free', 'Free'], ['pro', 'Pro'], ['max', 'Max'], ['gift', 'Gratis']])))}${ctl('Rentang', seg(chips('ai-lrange', L.range, [['7', '7 hari'], ['30', '30 hari'], ['90', '90 hari'], ['all', 'Semua']])))}</div>
-      <div class="ctl"><div class="ctl-row"><span class="cl">Cari</span><input id="aiq" placeholder="cari email" value="${esc(L.q || '')}"></div><div class="ctl-row"><span class="cl">Urutkan</span><select data-act="ai-sort">${SORTS.map(([v, t]) => `<option value="${v}" ${L.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div><div class="btnrow"><button class="btn sm" data-act="ai-lsearch">Cari</button><button class="btn sm sec" data-act="unmask">${unmask ? 'Sembunyikan email' : 'Tampilkan email'}</button><button class="btn sm sec" data-act="ai-csv">Unduh CSV</button></div>
-      <div class="tablewrap"><table><tr><th>Akun</th><th>Paket</th><th>Daftar</th><th class="n">Hit</th><th class="n">Biaya</th><th class="n">Biaya/hit</th><th class="n">Hari aktif</th><th class="n">Maks/hari</th><th class="n">Streak AI</th><th>Terakhir</th><th class="n">Porsi biaya</th><th></th></tr>${body || '<tr><td colspan="12" class="hint">Tidak ada akun yang cocok.</td></tr>'}</table></div>
-      <div class="searchrow" style="margin-top:10px;align-items:center"><span class="hint">${num(total)} akun · halaman ${L.page + 1} dari ${pages}</span><span style="flex:1"></span><button class="btn sec sm" data-act="ai-page" data-d="-1" ${L.page <= 0 ? 'disabled' : ''}>Sebelumnya</button><button class="btn sec sm" data-act="ai-page" data-d="1" ${L.page + 1 >= pages ? 'disabled' : ''}>Berikutnya</button></div></div>`;
+      ${list}</div>`;
   }
   async function aiCsv() {
-    const L = aip.list;
     try {
-      const rows = await rpc('admin_ai_users', { p_from: rangeFrom(L.range), p_to: null, p_tier: L.tier, p_q: L.q || null, p_sort: L.sort, p_limit: 2000, p_offset: 0, p_function: aip.fn || null });
+      // every row that matches the list (search, dates, label), in its order
+      const rows = await lists().all('aiusers');
       const head = ['email', 'paket', 'gratis', 'uji_sistem', 'potensial', 'daftar', 'hit', 'biaya_idr', 'biaya_per_hit_idr', 'hari_aktif', 'maks_hit_sehari', 'streak_ai_terpanjang', 'streak_ai_sekarang', 'rajin', 'terakhir_pakai', 'porsi_biaya_persen'];
       const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
       const lines = rows.map((r) => [r.account_key, r.subscription_type, r.is_gift ? 'ya' : '', r.is_system ? 'ya' : '', isPotential(r) ? 'ya' : '', String(r.registered_at || '').slice(0, 10), r.calls, Math.round(r.cost_idr), Math.round(r.avg_cost_idr), r.active_days, r.max_day_calls, r.longest_streak, r.current_streak, isLoyal(r) ? 'ya' : '', r.last_call || '', (Number(r.share_cost) * 100).toFixed(2)].map(q).join(','));
@@ -706,33 +776,54 @@
   // ------------------------------------------------------------------ Pengumuman
   const KINDS = { gangguan: ['red', 'Gangguan'], info: ['bl', 'Info'], pembaruan: ['gr', 'Pembaruan'] };
   const FEATURES = [['ai', 'AI'], ['scan', 'Scan'], ['sync', 'Sinkron'], ['backup', 'Backup'], ['subscription', 'Langganan']];
+  // every announcement: a plain table, so the list pages them in the browser
+  async function annAll() {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from('announcements').select('*').order('created_at', { ascending: false }).range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+  }
+  function annActions(a) {
+    const active = a.status === 'active';
+    const canPush = active && a.send_push && !a.push_sent_at && a.audience === 'all' && !a.min_version && !a.max_version;
+    return `<div class="actions">${active ? `<button class="btn sm sec" data-act="ann-update" data-id="${esc(a.id)}">Kabar</button>` : ''}${canPush ? `<button class="btn sm sec" data-act="ann-push" data-id="${esc(a.id)}">Kirim push</button>` : ''}${active ? `<button class="btn sm" data-act="ann-resolve" data-id="${esc(a.id)}">Selesai</button>` : ''}</div>`;
+  }
   async function pgPengumuman() {
-    const { data, error } = await sb.from('announcements').select('*').order('created_at', { ascending: false }).limit(50);
-    if (error) throw error;
-    const rows = data.map((a) => {
-      const k = KINDS[a.kind] || ['mu', a.kind];
-      const active = a.status === 'active';
-      const canPush = active && a.send_push && !a.push_sent_at && a.audience === 'all' && !a.min_version && !a.max_version;
-      return `<tr><td><b>${esc(a.title_id)}</b><br><span class="hint">${when(a.created_at)} · ${esc(a.kind)}${a.show_modal ? ' · modal' : ''}${a.features.length ? ' · ' + esc(a.features.join(', ')) : ''}${a.push_sent_at ? ' · push terkirim' : ''}</span></td>
-        <td>${active ? chip(k[0], active && a.kind === 'gangguan' ? 'Berlangsung' : k[1]) : chip('mu', 'Selesai')}</td>
-        <td class="n"><div class="actions">${active ? `<button class="btn sm sec" data-act="ann-update" data-id="${a.id}">Kabar</button>` : ''}${canPush ? `<button class="btn sm sec" data-act="ann-push" data-id="${a.id}">Kirim push</button>` : ''}${active ? `<button class="btn sm" data-act="ann-resolve" data-id="${a.id}">Selesai</button>` : ''}</div></td></tr>`;
-    }).join('');
+    lists().define('ann', {
+      unit: 'pengumuman', rows: annAll,
+      columns: [
+        { label: 'Judul', sort: 'title_id', cell: (a) => `<b>${esc(a.title_id)}</b>${sub(`untuk ${esc(a.audience || 'all')}${a.show_modal ? ' · modal' : ''}${(a.features || []).length ? ' · ' + esc(a.features.join(', ')) : ''}${a.push_sent_at ? ' · push terkirim' : ''}`)}` },
+        { label: 'Dibuat', sort: 'created_at', cls: 'nw', cell: (a) => when(a.created_at) },
+        { label: 'Jenis', sort: 'kind', cell: (a) => { const k = KINDS[a.kind] || ['mu', a.kind]; return chip(k[0], k[1]); } },
+        { label: 'Status', sort: 'status', cell: (a) => (a.status === 'active' ? (a.kind === 'gangguan' ? chip('red', 'Berlangsung') : chip('gr', 'Aktif')) : chip('mu', 'Selesai')) },
+        { label: '', cls: 'n', cell: annActions },
+      ],
+      search: ['title_id', 'body_id', 'title_en', 'body_en'], searchPlaceholder: 'cari judul atau isi',
+      date: 'created_at',
+      filters: [
+        { key: 'status', label: 'Status', options: [['active', 'Aktif', [['eq', 'status', 'active']]], ['resolved', 'Selesai', [['eq', 'status', 'resolved']]]] },
+        { key: 'jenis', label: 'Jenis', options: Object.entries(KINDS).map(([k, v]) => [k, v[1], [['eq', 'kind', k]]]) },
+      ],
+      sort: 'created_at', desc: true, empty: 'Belum ada pengumuman yang cocok.',
+    });
+    const list = await lists().html('ann');
     return `<h1>Pengumuman</h1><p class="sub">Yang tampil ke user: modal, daftar Pengumuman, notifikasi, dan strip di layar fitur yang terdampak.</p>
-      <div class="grid g2">
         <div class="card"><h3>Buat pengumuman</h3><p class="hint">Teks Indonesia dan Inggris wajib diisi.</p>
           <form id="annform">
           <div class="seg" id="annkind" style="margin-bottom:12px"><button type="button" class="on" data-kind="gangguan">Gangguan</button><button type="button" data-kind="info">Info</button><button type="button" data-kind="pembaruan">Pembaruan</button></div>
-          <div class="field"><label>Judul (Indonesia)</label><input name="title_id" required maxlength="120"></div>
-          <div class="field"><label>Isi (Indonesia)</label><textarea name="body_id" required maxlength="1000"></textarea></div>
-          <div class="field"><label>Judul (English)</label><input name="title_en" required maxlength="120"></div>
-          <div class="field"><label>Isi (English)</label><textarea name="body_en" required maxlength="1000"></textarea></div>
+          <div class="row2"><div class="field"><label>Judul (Indonesia)</label><input name="title_id" required maxlength="120"></div>
+          <div class="field"><label>Judul (English)</label><input name="title_en" required maxlength="120"></div></div>
+          <div class="row2"><div class="field"><label>Isi (Indonesia)</label><textarea name="body_id" required maxlength="1000"></textarea></div>
+          <div class="field"><label>Isi (English)</label><textarea name="body_en" required maxlength="1000"></textarea></div></div>
           <div class="field"><label>Fitur terdampak (muncul strip di layarnya)</label><div class="checks">${FEATURES.map(([k, t]) => `<label><input type="checkbox" name="feat" value="${k}">${t}</label>`).join('')}</div></div>
           <div class="field"><label>Untuk</label><select name="audience"><option value="all">Semua user</option><option value="free">Free</option><option value="pro">Pro</option><option value="max">Max</option><option value="paid">Berbayar (Pro+Max)</option></select></div>
           <div class="row2"><div class="field"><label>Versi app dari (opsional)</label><input name="min_version" placeholder="mis. 1.7.0"></div><div class="field"><label>Sampai (opsional)</label><input name="max_version" placeholder="mis. 1.8.0"></div></div>
           <div class="checks"><label><input type="checkbox" name="show_modal" checked>Tampilkan modal</label><label><input type="checkbox" name="send_push" id="sendpush">Kirim push (hanya “Semua user” tanpa batas versi)</label></div>
           <button class="btn" type="submit">Terbitkan</button></form></div>
-        <div class="card"><h3>Daftar pengumuman</h3><p class="hint">Terbaru di atas</p><div class="tablewrap"><table><tr><th>Judul</th><th>Status</th><th></th></tr>${rows || '<tr><td colspan="3" class="hint">Belum ada pengumuman.</td></tr>'}</table></div></div>
-      </div>`;
+        ${listCard('Daftar pengumuman', '', list, 'margin-top:14px')}`;
   }
   async function annSubmit(form) {
     const f = new FormData(form);
@@ -785,17 +876,8 @@
     closeModal(); toast('Kabar ditambahkan.'); route();
   }
 
-  // ------------------------------------------------------------------ Pengguna
-  let userQuery = '';
-  async function pgPengguna() {
-    const users = await rpc('admin_find_users', { p_q: userQuery });
-    const rows = users.map((u) => `<tr><td>${who(u.email)}<br><span class="hint">daftar ${when(u.created_at)} · masuk ${when(u.last_sign_in_at)}</span></td><td>${tierChip(u.subscription_type)}</td><td>${u.tier_source === 'gift' ? chip('am', 'Gratis (hadiah)') : esc(u.tier_source || '—')}</td>
-      <td class="n">${u.tier_source === 'play' ? '<span class="hint">dari Play</span>' : `<button class="btn sm sec" data-act="tier" data-email="${esc(u.email)}" data-type="${esc(u.subscription_type)}">Ubah</button>`} <button class="btn sm sec" data-act="biz" data-email="${esc(u.email)}">Mode Bisnis</button></td></tr>`).join('');
-    return `<h1>Pengguna</h1><p class="sub">Cari akun dan ubah paketnya (hadiah). Paket yang berasal dari Google Play tidak bisa diubah di sini.</p>
-      <div class="card"><div class="searchrow"><input id="uq" placeholder="email atau sebagian email" value="${esc(userQuery)}"><button class="btn" data-act="usearch">Cari</button><button class="btn sec" data-act="unmask">${unmask ? 'Sembunyikan email' : 'Tampilkan email'}</button></div>
-      <div class="tablewrap" style="margin-top:12px"><table><tr><th>Akun</th><th>Paket</th><th>Sumber</th><th></th></tr>${rows || '<tr><td colspan="4" class="hint">Tidak ada hasil.</td></tr>'}</table></div>
-      <p class="hint" style="margin:10px 0 0">Menampilkan 25 terbaru. Cari dengan email untuk akun tertentu.</p></div>`;
-  }
+  // ------------------------------------------------------------------ Pengguna (the page itself is js/users.js)
+  function pgPengguna() { return window.AdminUsers.page(); } // a declaration: PAGES above already refers to it
   function tierModal(email, type) {
     openModal(`<h3 style="margin:0 0 6px">Ubah paket</h3><p class="hint">${esc(email)}</p>
       <div class="field"><label>Paket (hadiah)</label><select id="tiersel">${['free', 'pro', 'max'].map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></div>
@@ -834,9 +916,15 @@
   }
 
   // ------------------------------------------------------------------ Pemakaian AI (per email: AI and Scan, hits and cost)
-  const usage = { days: 1, hideSys: true, metric: 'cost', open: {} };
+  const usage = { days: 1, hideSys: true, metric: 'cost', open: '', list: [] };
   const SYS_RE = /demo|test|cache|synth|codex-re|rebecc/i;
   // one row per Pro / Max account: Play state, auto renew, end date, next charge after Google's fee and the AI cost of 30 days
+  // (the cards need every row, so the list pages them in the browser)
+  let subRows = [];
+  const subState = (r) => (r.source === 'gift' ? 'hadiah'
+    : r.state === 'ACTIVE' && r.auto_renewing ? 'aktif'
+    : r.state === 'CANCELED' && Number(r.days_left) > 0 ? 'berhenti'
+    : r.state === 'EXPIRED' ? 'habis' : 'masalah');
   async function pgLangganan() {
     const rows = await rpc('admin_subscriptions', {});
     const play = rows.filter((r) => r.source === 'play');
@@ -854,11 +942,32 @@
       : r.state === 'EXPIRED' ? chip('mu', 'Habis')
       : chip('red', r.state === 'IN_GRACE_PERIOD' ? 'Masa tenggang' : r.state === 'ON_HOLD' ? 'Tertahan' : r.state === 'PAUSED' ? 'Dijeda' : r.state);
     const ends = (r) => r.source === 'gift' ? '<span class="hint">tidak berakhir</span>'
-      : `${esc(new Date(r.expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }))}<br><span class="hint">${Number(r.days_left) > 0 ? 'sisa ' + r.days_left + ' hari' : 'sudah lewat'}</span>`;
-    const renew = (r) => r.source === 'gift' ? '—' : r.auto_renewing ? chip('gr', 'Ya') : chip('am', 'Tidak');
-    const next = (r) => r.renews_in_30 ? rp(r.next_net) : r.source === 'play' && Number(r.days_left) > 0 && Number(r.days_left) <= 30 ? `<span class="hint">Rp0 · kalau perpanjang ${rp(Number(r.next_price || 0) * ratio)}</span>` : '<span class="hint">—</span>';
-    const profit = (r) => { const v = Number(r.est_profit_30); return `<span class="${v < 0 ? 'down' : 'up'}">${v < 0 ? '−' : ''}${rp(Math.abs(v))}</span>`; };
-    const body = rows.map((r) => `<tr><td>${who(r.account_key)}${r.started_at ? `<br><span class="hint">sejak ${esc(new Date(r.started_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }))}</span>` : ''}</td><td>${tierChip(r.plan)}${r.base_plan === 'tahunan' ? ' ' + chip('mu', 'Tahunan') : ''}</td><td>${status(r)}</td><td>${renew(r)}</td><td>${ends(r)}</td><td class="n">${next(r)}</td><td class="n">${rp(r.ai_cost_30)}<br><span class="hint">${Number(r.ai_calls_30).toLocaleString('id-ID')} hit</span></td><td class="n">${profit(r)}</td></tr>`).join('');
+      : `${esc(dayText(r.expires_at))}${sub(Number(r.days_left) > 0 ? 'sisa ' + num(r.days_left) + ' hari' : 'sudah lewat')}`;
+    const renew = (r) => r.source === 'gift' ? '-' : r.auto_renewing ? chip('gr', 'Ya') : chip('am', 'Tidak');
+    const next = (r) => r.renews_in_30 ? rp(r.next_net) : r.source === 'play' && Number(r.days_left) > 0 && Number(r.days_left) <= 30 ? `<span class="hint">Rp0 · kalau perpanjang ${rp(Number(r.next_price || 0) * ratio)}</span>` : '<span class="hint">-</span>';
+    subRows = rows.map((r) => ({ ...r, status_key: subState(r), next_val: r.renews_in_30 ? Number(r.next_net) : 0, ai_cost_30: Number(r.ai_cost_30), est_profit_30: Number(r.est_profit_30) }));
+    lists().define('subs', {
+      unit: 'akun', rows: () => subRows,
+      columns: [
+        { label: 'Email', sort: 'account_key', cell: (r) => `${who(r.account_key)}${r.started_at ? sub('sejak ' + esc(dayText(r.started_at))) : ''}` },
+        { label: 'Paket', sort: 'plan', cell: (r) => `${tierChip(r.plan)}${r.base_plan === 'tahunan' ? ' ' + chip('mu', 'Tahunan') : ''}` },
+        { label: 'Status', sort: 'status_key', cell: status },
+        { label: 'Otomatis', sort: 'auto_renewing', title: 'Perpanjang otomatis', cell: renew },
+        { label: 'Berakhir', sort: 'expires_at', cls: 'nw', cell: ends },
+        { label: 'Masuk 30 hari', sort: 'next_val', cls: 'n', cell: next },
+        { label: 'Biaya AI 30 hari', sort: 'ai_cost_30', cls: 'n', cell: (r) => `${rp(r.ai_cost_30)}${sub(num(r.ai_calls_30) + ' hit')}` },
+        { label: 'Untung', sort: 'est_profit_30', cls: 'n', cell: (r) => `<span class="${r.est_profit_30 < 0 ? 'down' : 'up'}">${signedRp(r.est_profit_30)}</span>` },
+      ],
+      search: ['account_key'], searchPlaceholder: 'cari email',
+      date: 'expires_at', dateLabel: 'Berakhir dari',
+      filters: [
+        { key: 'status', label: 'Status', options: [['aktif', 'Aktif'], ['berhenti', 'Berhenti'], ['hadiah', 'Hadiah'], ['habis', 'Habis'], ['masalah', 'Bermasalah']].map(([k, t]) => [k, t, [['eq', 'status_key', k]]]) },
+        { key: 'paket', label: 'Paket', options: [['pro', 'Pro', [['eq', 'plan', 'pro']]], ['max', 'Max', [['eq', 'plan', 'max']]]] },
+        { key: 'otomatis', label: 'Otomatis', options: [['ya', 'Ya', [['eq', 'auto_renewing', true]]], ['tidak', 'Tidak', [['eq', 'auto_renewing', false]]]] },
+      ],
+      sort: 'expires_at', desc: false, tools: unmaskTool, empty: rows.length ? 'Tidak ada yang cocok.' : 'Belum ada langganan.',
+    });
+    const list = await lists().html('subs');
     return `<h1>Langganan</h1><p class="sub">Semua akun Pro dan Max: status dari Google Play, diperpanjang otomatis atau tidak, kapan berakhir, dan perkiraan 30 hari ke depan. Pembelian uji tidak dihitung.</p>
       <div class="grid g4" style="margin-bottom:14px">
         <div class="card kpi"><div class="v">${live.length}</div><div class="l">Langganan berbayar aktif</div><div class="d">${stopping.length} berhenti (tidak diperpanjang)</div></div>
@@ -866,8 +975,8 @@
         <div class="card kpi"><div class="v up">${rp(net)}</div><div class="l">Pendapatan bersih 30 hari</div><div class="d">kalau semua perpanjang ${rp(netAll)}</div></div>
         <div class="card kpi"><div class="v ${net - cost < 0 ? 'down' : 'up'}">${net - cost < 0 ? '−' : ''}${rp(Math.abs(net - cost))}</div><div class="l">Estimasi untung 30 hari</div><div class="d">biaya AI ${rp(cost)} (pakai 30 hari terakhir)</div></div>
       </div>
-      <div class="card"><h3>Per akun</h3><div class="tablewrap"><table><tr><th>Email</th><th>Paket</th><th>Status</th><th>Perpanjang otomatis</th><th>Berakhir</th><th class="n">Masuk 30 hari</th><th class="n">Biaya AI 30 hari</th><th class="n">Untung</th></tr>${body || '<tr><td colspan="8" class="hint">Belum ada langganan.</td></tr>'}</table></div>
-      <p class="hint" style="margin-top:10px;line-height:1.5">Masuk 30 hari = harga perpanjangan (harga normal, atau tahunan) setelah potongan Google, hanya untuk yang diperpanjang otomatis dan jatuh tempo dalam 30 hari. Yang "Berhenti" tetap Pro/Max sampai tanggal berakhir, lalu jadi Free. Biaya AI memakai 30 hari terakhir sebagai perkiraan bulan depan. Akun hadiah tidak punya pendapatan. Harga dan potongan diatur di <a href="#rilis">Rilis dan pengaturan</a>.</p></div>`;
+      <div class="card"><h3>Per akun</h3>${list}
+      <p class="hint" style="margin:10px 0 0;line-height:1.5">Masuk 30 hari = harga perpanjangan (harga normal, atau tahunan) setelah potongan Google, hanya untuk yang diperpanjang otomatis dan jatuh tempo dalam 30 hari. Yang "Berhenti" tetap Pro/Max sampai tanggal berakhir, lalu jadi Free. Biaya AI memakai 30 hari terakhir sebagai perkiraan bulan depan. Akun hadiah tidak punya pendapatan. Harga dan potongan diatur di <a href="#rilis">Rilis dan pengaturan</a>.</p></div>`;
   }
 
   async function pgPemakaian() {
@@ -888,7 +997,18 @@
       g.calls.push(r);
     }
     const list = [...by.values()].sort((a, b) => a.k.localeCompare(b.k));
-    for (const g of list) g.calls.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    for (const g of list) {
+      g.calls.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      // the columns the list sorts and filters on
+      const r = acc.get(g.k);
+      Object.assign(g, {
+        total: g.aiC + g.scC, last: g.calls.length ? g.calls[0].created_at : null,
+        tier: r ? r.subscription_type : 'free', gift: !!(r && r.is_gift), system: !!(r && r.is_system),
+        potential: !!(r && isPotential(r)), loyal: !!(r && isLoyal(r)),
+      });
+    }
+    usage.list = list;
+    if (usage.open && !by.has(usage.open)) usage.open = '';
     const T = list.reduce((t, g) => ({ aiN: t.aiN + g.aiN, aiC: t.aiC + g.aiC, scN: t.scN + g.scN, scC: t.scC + g.scC }), { aiN: 0, aiC: 0, scN: 0, scC: 0 });
     const range = usage.days === 1 ? 'Hari ini' : usage.days + ' hari terakhir';
     const chips = [[1, 'Hari ini'], [7, '7 hari'], [14, '14 hari'], [30, '30 hari']].map(([d, t]) => `<button data-act="use-days" data-v="${d}" class="${usage.days === d ? 'on' : ''}">${t}</button>`).join('');
@@ -905,11 +1025,29 @@
         <span style="font-size:12px;font-weight:700;text-align:right">${fmt(a + b)}</span></div>`;
     }).join('');
     const legend = `<p class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#1E8A9D"></span> AI (catat pakai AI, chat, jualan, ikon) &nbsp; <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#E0A100"></span> Scan (struk, kategori scan, mutasi)</p>`;
-    const body = list.map((g) => {
-      const open = !!usage.open[g.k];
-      const detail = open ? `<tr><td colspan="8" style="padding:0 0 10px 14px"><table style="font-size:12px">${g.calls.map((c) => `<tr><td>${when(c.created_at)}</td><td>${esc(c.edge_function)}</td><td>${c.kind === 'scan' ? chip('am', 'Scan') : chip('bl', 'AI')}</td><td class="n">${rp(c.cost_idr)}</td></tr>`).join('')}</table></td></tr>` : '';
-      return `<tr><td class="mono">${who(g.k)}</td><td>${badges(g.k)}</td><td class="n">${num(g.aiN)}</td><td class="n">${rp(g.aiC)}</td><td class="n">${num(g.scN)}</td><td class="n">${rp(g.scC)}</td><td class="n"><b>${rp(g.aiC + g.scC)}</b></td><td class="n"><button class="btn sm sec" data-act="use-open" data-k="${esc(g.k)}">${open ? 'Tutup' : 'Rincian'}</button></td></tr>${detail}`;
-    }).join('');
+    lists().define('usage', {
+      unit: 'akun', rows: () => usage.list,
+      columns: [
+        { label: 'Email', sort: 'k', cell: (g) => monoWho(g.k) },
+        { label: 'Paket', sort: 'tier', cell: (g) => badges(g.k) },
+        { label: 'AI hit', sort: 'aiN', cls: 'n', cell: (g) => num(g.aiN) },
+        { label: 'AI biaya', sort: 'aiC', cls: 'n', cell: (g) => rp(g.aiC) },
+        { label: 'Scan hit', sort: 'scN', cls: 'n', cell: (g) => num(g.scN) },
+        { label: 'Scan biaya', sort: 'scC', cls: 'n', cell: (g) => rp(g.scC) },
+        { label: 'Total', sort: 'total', cls: 'n', cell: (g) => `<b>${rp(g.total)}</b>` },
+        { label: 'Terakhir', sort: 'last', cls: 'nw', cell: (g) => when(g.last) },
+        { label: '', cls: 'n', cell: (g) => `<button class="btn sm sec" data-act="use-open" data-k="${esc(g.k)}">${usage.open === g.k ? 'Tutup' : 'Rincian'}</button>` },
+      ],
+      search: ['k'], searchPlaceholder: 'cari email',
+      date: 'last', dateLabel: 'Terakhir dari',
+      filters: [
+        { key: 'paket', label: 'Paket', options: tierOptions('tier') },
+        { key: 'label', label: 'Label', options: [['potential', 'Potensial'], ['loyal', 'Rajin'], ['gift', 'Gratis (hadiah)'], ['system', 'Uji/sistem']].map(([k, t]) => [k, t, [['eq', k, true]]]) },
+      ],
+      sort: 'k', desc: false, tools: unmaskTool, empty: list.length ? 'Tidak ada yang cocok.' : 'Belum ada pemakaian.',
+    });
+    const table = await lists().html('usage');
+    const detail = await usageDetail();
     return `<h1>Pemakaian AI</h1><p class="sub">${range} (WIB). Per email A–Z; rincian tiap email terbaru di atas. Kurs Rp17.900 per USD. Panggilan pemanas cache tidak dihitung. Paket dan label (Gratis, Potensial, Rajin) selalu dari seluruh riwayat, bukan rentang ini.</p>
       <div class="ctl">${ctl('Rentang', seg(chips))}${ctl('Grafik', seg(mchips))}${ctl('Opsi', seg(`<button data-act="use-sys" class="${usage.hideSys ? 'on' : ''}">Sembunyikan akun uji/sistem</button><button data-act="unmask" class="${unmask ? 'on' : ''}">Tampilkan email</button>`))}</div>
       <div class="grid g3" style="margin-bottom:14px">
@@ -917,31 +1055,117 @@
         <div class="card kpi"><div class="v">${num(T.scN)} · ${rp(T.scC)}</div><div class="l">Scan (hit · biaya)</div></div>
         <div class="card kpi"><div class="v">${num(list.length)} · ${rp(T.aiC + T.scC)}</div><div class="l">Akun · total biaya</div></div>
       </div>
-      <div class="card" style="margin-bottom:14px"><h3>${usage.metric === 'cost' ? 'Biaya' : 'Jumlah panggilan'} per email</h3>${legend}${bars || '<p class="hint">Belum ada pemakaian.</p>'}</div>
-      <div class="card"><h3>Per email</h3><div class="tablewrap"><table><tr><th>Email</th><th>Paket</th><th class="n">AI hit</th><th class="n">AI biaya</th><th class="n">Scan hit</th><th class="n">Scan biaya</th><th class="n">Total</th><th></th></tr>${body || '<tr><td colspan="8" class="hint">Belum ada pemakaian.</td></tr>'}</table></div>${rows.length >= 20000 ? '<p class="hint">Dibatasi 20.000 panggilan terbaru.</p>' : ''}</div>`;
+      <div class="card" style="margin-bottom:14px"><h3>Per email</h3>${table}${rows.length >= 20000 ? '<p class="hint">Dibatasi 20.000 panggilan terbaru.</p>' : ''}</div>
+      <div id="use-detail">${detail}</div>
+      <div class="card"><h3>${usage.metric === 'cost' ? 'Biaya' : 'Jumlah panggilan'} per email</h3>${legend}${bars || '<p class="hint">Belum ada pemakaian.</p>'}</div>`;
+  }
+
+  // the calls of the opened email, as their own list under the table
+  async function usageDetail() {
+    if (!usage.open) return '';
+    lists().define('usagecalls', {
+      unit: 'panggilan', rows: () => (usage.list.find((g) => g.k === usage.open) || { calls: [] }).calls,
+      columns: [
+        { label: 'Waktu', sort: 'created_at', cls: 'nw', cell: (c) => when(c.created_at) },
+        { label: 'Fungsi', sort: 'edge_function', cell: (c) => esc(c.edge_function) },
+        { label: 'Jenis', sort: 'kind', cell: (c) => (c.kind === 'scan' ? chip('am', 'Scan') : chip('bl', 'AI')) },
+        { label: 'Biaya', sort: 'cost_idr', cls: 'n', cell: (c) => rp(c.cost_idr) },
+      ],
+      search: ['edge_function'], searchPlaceholder: 'cari fungsi',
+      date: 'created_at',
+      filters: [{ key: 'jenis', label: 'Jenis', options: [['ai', 'AI', [['eq', 'kind', 'ai']]], ['scan', 'Scan', [['eq', 'kind', 'scan']]]] }],
+      sort: 'created_at', desc: true,
+    });
+    const list = await lists().html('usagecalls');
+    return listCard(`Rincian <span class="mono">${who(usage.open)}</span>`, '', list, 'margin-bottom:14px');
+  }
+  async function usageOpen(k) {
+    usage.open = usage.open === k ? '' : k;
+    const box = $('#use-detail');
+    if (!box) return;
+    box.innerHTML = '';
+    lists().refresh('usage'); // the button label
+    if (!usage.open) return;
+    if (lists().get('usagecalls')) await lists().set('usagecalls', { q: '', from: '', to: '', f: {} }); // first page for the new email
+    box.innerHTML = await usageDetail();
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   // ------------------------------------------------------------------ Biaya AI
-  const cost = { days: 7, fn: '', hideOwn: true };
+  const cost = { days: 7, fn: '', hideOwn: true, perDay: [] };
   async function pgBiaya() {
-    const fn = cost.fn || null;
-    const [perDay, perAcc, exp, accProfit] = await Promise.all([
-      rpc('admin_ai_cost_per_day', { p_days: cost.days, p_function: fn }),
-      rpc('admin_ai_cost_per_account', { p_days: cost.days, p_function: fn, p_hide_own: cost.hideOwn }),
-      rpc('admin_expensive_calls', { p_min_idr: 20, p_limit: 30 }),
-      rpc('admin_account_profit', { p_days: cost.days }),
-    ]);
+    // the per-day rows feed the totals too, so that list is paged in the browser; the others on the server
+    const perDay = await rpc('admin_ai_cost_per_day', { p_days: cost.days, p_function: cost.fn || null });
+    cost.perDay = perDay;
+    lists().define('costday', {
+      unit: 'hari', rows: () => cost.perDay,
+      columns: [
+        { label: 'Tanggal', sort: 'day', cls: 'nw', cell: (r) => esc(String(r.day).slice(0, 10)) },
+        { label: 'Permintaan', sort: 'requests', cls: 'n', cell: (r) => num(r.requests) },
+        { label: 'USD', sort: 'cost_usd', cls: 'n', cell: (r) => usd(r.cost_usd) },
+        { label: 'Rupiah', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+      ],
+      search: ['day'], searchPlaceholder: 'cari tanggal, mis. 2026-12',
+      date: 'day', dateOnly: true,
+      filters: [{ key: 'isi', label: 'Pemakaian', options: [['ada', 'Ada permintaan', [['gt', 'requests', 0]]], ['kosong', 'Tanpa permintaan', [['eq', 'requests', 0]]]] }],
+      sort: 'day', desc: true, empty: 'Kosong.',
+    });
+    // these two come already summed over the range picked above, so they have no date column
+    lists().define('costacc', {
+      unit: 'akun', rpc: 'admin_ai_cost_per_account', args: () => ({ p_days: cost.days, p_function: cost.fn || null, p_hide_own: cost.hideOwn }),
+      columns: [
+        { label: 'Akun', sort: 'account_key', cell: (r) => monoWho(r.account_key) },
+        { label: 'Panggilan', sort: 'calls', cls: 'n', cell: (r) => num(r.calls) },
+        { label: 'Rata-rata USD', sort: 'avg_usd', cls: 'n', cell: (r) => usd(r.avg_usd) },
+        { label: 'Rupiah', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+      ],
+      search: ['account_key'], searchPlaceholder: 'cari email',
+      filters: [{ key: 'biaya', label: 'Biaya', options: [1000, 10000, 50000].map((v) => [v, 'Minimal ' + rp(v), [['gte', 'cost_idr', v]]]) }],
+      sort: 'cost_idr', desc: true, tie: 'account_key', tools: unmaskTool, empty: 'Kosong.',
+    });
+    lists().define('costprofit', {
+      unit: 'akun', rpc: 'admin_account_profit', args: () => ({ p_days: cost.days }),
+      columns: [
+        { label: 'Akun', sort: 'account_key', cell: (r) => `${monoWho(r.account_key)}${r.is_gift ? ' ' + chip('am', 'Gratis') : ''}${r.is_system ? ' ' + chip('mu', 'Uji/sistem') : ''}` },
+        { label: 'Paket', sort: 'subscription_type', cell: (r) => tierChip(r.subscription_type) },
+        { label: 'Panggilan', sort: 'calls', cls: 'n', cell: (r) => num(r.calls) },
+        { label: 'Biaya AI', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+        { label: 'Pendapatan bersih', sort: 'net_idr', cls: 'n', cell: (r) => (r.is_gift ? '-' : rp(r.net_idr)) },
+        { label: 'Untung', sort: 'profit_idr', cls: 'n', cell: (r) => (r.is_gift ? 'Rp0' : `<span class="${Number(r.profit_idr) < 0 ? 'down' : 'up'}">${signedRp(r.profit_idr)}</span>`) },
+      ],
+      search: ['account_key'], searchPlaceholder: 'cari email',
+      filters: [
+        { key: 'paket', label: 'Paket', options: tierOptions('subscription_type') },
+        { key: 'akun', label: 'Jenis akun', options: [['gratis', 'Gratis (hadiah)', [['is', 'is_gift', true]]], ['sistem', 'Uji/sistem', [['is', 'is_system', true]]], ['asli', 'Pelanggan asli', [['is', 'is_gift', false], ['is', 'is_system', false]]]] },
+        { key: 'hasil', label: 'Hasil', options: [['rugi', 'Rugi', [['lt', 'profit_idr', 0]]], ['untung', 'Untung', [['gt', 'profit_idr', 0]]]] },
+      ],
+      sort: 'profit_idr', desc: false, tie: 'account_key', tools: unmaskTool, empty: 'Kosong.',
+    });
+    lists().define('costexp', {
+      unit: 'panggilan', rpc: 'admin_expensive_calls', args: () => ({ p_min_idr: 20, p_limit: 100000 }),
+      columns: [
+        { label: 'Waktu', sort: 'created_at', cls: 'nw', cell: (r) => when(r.created_at) },
+        { label: 'Akun', sort: 'account_key', cell: (r) => monoWho(r.account_key) },
+        { label: 'Fungsi', sort: 'edge_function', cell: (r) => esc(r.edge_function) },
+        { label: 'Cache', sort: 'cache_hit_ratio', cls: 'n', cell: (r) => (r.cache_hit_ratio == null ? '-' : Math.round(r.cache_hit_ratio * 100) + '%') },
+        { label: 'Rupiah', sort: 'cost_idr', cls: 'n', cell: (r) => rp(r.cost_idr) },
+      ],
+      search: ['account_key', 'edge_function'], searchPlaceholder: 'cari email atau fungsi',
+      date: 'created_at',
+      filters: [{ key: 'fungsi', label: 'Fungsi', options: AI_FUNCTIONS.map((f) => [f, f, [['eq', 'edge_function', f]]]) }],
+      sort: 'created_at', desc: true, tools: unmaskTool, empty: 'Tidak ada.',
+    });
+    const [dayList, accList, profitList, expList] = await Promise.all(['costday', 'costacc', 'costprofit', 'costexp'].map((id) => lists().html(id)));
     const chips = [[1, 'Hari ini'], [7, '7 hari'], [30, '30 hari'], [90, '90 hari']].map(([d, t]) => `<button data-act="cost-days" data-v="${d}" class="${cost.days === d ? 'on' : ''}">${t}</button>`).join('');
     const total = perDay.reduce((s, r) => s + Number(r.cost_idr), 0), reqs = perDay.reduce((s, r) => s + Number(r.requests), 0);
+    const span = cost.days === 1 ? 'Hari ini' : cost.days + ' hari terakhir';
     return `<h1>Biaya AI</h1><p class="sub">Dari tabel panggilan AI. Semua akun dihitung, termasuk akun uji dan sistem. Kurs Rp17.900 per USD.</p>
       <div class="ctl">${ctl('Rentang', seg(chips))}${ctl('Fitur', `<select data-act="cost-fn"><option value="">Semua fitur</option>${['ai-chat', 'receipt-analyze', 'quick-add', 'scan', 'business-sale-parse'].map((f) => `<option ${cost.fn === f ? 'selected' : ''}>${f}</option>`).join('')}</select>`)}${ctl('Opsi', seg(`<button data-act="cost-own" class="${cost.hideOwn ? 'on' : ''}">Sembunyikan akun saya</button><button data-act="unmask" class="${unmask ? 'on' : ''}">Email penuh</button>`))}</div>
-      <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="v">${rp(total)}</div><div class="l">Biaya ${cost.days} hari</div></div><div class="card kpi"><div class="v">${num(reqs)}</div><div class="l">Permintaan</div></div><div class="card kpi"><div class="v">${reqs ? rp(total / reqs) : '—'}</div><div class="l">Rata-rata per permintaan</div></div></div>
-      <div class="grid g2">
-        <div class="card"><h3>Per hari</h3><div class="tablewrap"><table><tr><th>Tanggal</th><th class="n">Permintaan</th><th class="n">USD</th><th class="n">Rupiah</th></tr>${[...perDay].reverse().slice(0, 31).map((r) => `<tr><td>${esc(String(r.day).slice(5))}</td><td class="n">${num(r.requests)}</td><td class="n">${usd(r.cost_usd)}</td><td class="n">${rp(r.cost_idr)}</td></tr>`).join('')}</table></div></div>
-        <div class="card"><h3>Per akun</h3><p class="hint">${cost.days === 1 ? 'Hari ini' : cost.days + ' hari terakhir'} (hari ini WIB tidak dipisah)</p><div class="tablewrap"><table><tr><th>Akun</th><th class="n">Panggilan</th><th class="n">Rata-rata USD</th><th class="n">Rupiah</th></tr>${perAcc.slice(0, 25).map((r) => `<tr><td class="mono">${who(r.account_key)}</td><td class="n">${num(r.calls)}</td><td class="n">${usd(r.avg_usd)}</td><td class="n">${rp(r.cost_idr)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">Kosong.</td></tr>'}</table></div></div>
-      </div>
-      <div class="card" style="margin-top:14px"><h3>Untung per akun</h3><p class="hint">${cost.days === 1 ? 'Hari ini' : cost.days + ' hari terakhir'}. Pendapatan bersih adalah perkiraan setelah potongan Google. Akun hadiah (gratis) tidak punya pendapatan, jadi untungnya Rp0 dan diberi tanda; biayanya tetap dihitung di total.</p><div class="tablewrap"><table><tr><th>Akun</th><th>Paket</th><th class="n">Biaya AI</th><th class="n">Pendapatan bersih</th><th class="n">Untung</th></tr>${accProfit.slice(0, 30).map((r) => `<tr><td class="mono">${who(r.account_key)}${r.is_gift ? ' ' + chip('am', 'Gratis') : ''}${r.is_system ? ' ' + chip('mu', 'Uji/sistem') : ''}</td><td>${tierChip(r.subscription_type)}</td><td class="n">${rp(r.cost_idr)}</td><td class="n">${r.is_gift ? '—' : rp(r.net_idr)}</td><td class="n ${r.is_gift ? '' : Number(r.profit_idr) < 0 ? 'down' : 'up'}">${r.is_gift ? 'Rp0' : (Number(r.profit_idr) < 0 ? '−' : '') + rp(Math.abs(r.profit_idr))}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">Kosong.</td></tr>'}</table></div></div>
-      <div class="card" style="margin-top:14px"><h3>Panggilan mahal</h3><p class="hint">Biaya ≥ Rp20 per panggilan, 30 terbaru</p><div class="tablewrap"><table><tr><th>Waktu</th><th>Akun</th><th>Fungsi</th><th class="n">Cache</th><th class="n">Rupiah</th></tr>${exp.map((r) => `<tr><td>${when(r.created_at)}</td><td class="mono">${who(r.account_key)}</td><td>${esc(r.edge_function)}</td><td class="n">${r.cache_hit_ratio == null ? '—' : Math.round(r.cache_hit_ratio * 100) + '%'}</td><td class="n">${rp(r.cost_idr)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">Tidak ada.</td></tr>'}</table></div></div>`;
+      <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="v">${rp(total)}</div><div class="l">Biaya ${cost.days} hari</div></div><div class="card kpi"><div class="v">${num(reqs)}</div><div class="l">Permintaan</div></div><div class="card kpi"><div class="v">${reqs ? rp(total / reqs) : '-'}</div><div class="l">Rata-rata per permintaan</div></div></div>
+      ${listCard('Per hari', span, dayList)}
+      ${listCard('Per akun', `${span} (hari ini WIB tidak dipisah)`, accList, 'margin-top:14px')}
+      ${listCard('Untung per akun', `${span}. Pendapatan bersih adalah perkiraan setelah potongan Google. Akun hadiah (gratis) tidak punya pendapatan, jadi untungnya Rp0 dan diberi tanda; biayanya tetap dihitung di total.`, profitList, 'margin-top:14px')}
+      ${listCard('Panggilan mahal', 'Biaya ≥ Rp20 per panggilan, dari seluruh riwayat', expList, 'margin-top:14px')}`;
   }
 
 
@@ -958,19 +1182,34 @@
       return res.ok ? j : { error: j.error || String(res.status) };
     } catch (e) { return { error: e.message || String(e) }; }
   }
-  const ledgerRows = (list) => list.map((l) => `<tr><td>${esc(String(l.at))}<br><span class="hint">${esc(l.note || '')}</span></td><td class="n">${rp(l.amount_idr)}</td><td class="n"><button class="btn sm sec" data-act="ledger-del" data-id="${l.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="hint">Belum ada catatan.</td></tr>';
+  async function ledgerList(id, kind) {
+    lists().define(id, {
+      unit: 'catatan', rpc: 'admin_ledger_list', args: () => ({ p_kind: kind }),
+      columns: [
+        { label: 'Tanggal', sort: 'at', cls: 'nw', cell: (l) => esc(String(l.at)) },
+        { label: 'Catatan', sort: 'note', cell: (l) => esc(l.note || '') },
+        { label: 'Jumlah', sort: 'amount_idr', cls: 'n', cell: (l) => rp(l.amount_idr) },
+        { label: '', cls: 'n', cell: (l) => `<button class="btn sm sec" data-act="ledger-del" data-id="${esc(l.id)}">Hapus</button>` },
+      ],
+      search: ['note'], searchPlaceholder: 'cari catatan',
+      date: 'at', dateOnly: true,
+      filters: [{ key: 'jumlah', label: 'Jumlah', options: [['kecil', 'Di bawah Rp100.000', [['lt', 'amount_idr', 100000]]], ['besar', 'Rp100.000 ke atas', [['gte', 'amount_idr', 100000]]]] }],
+      sort: 'at', desc: true, tie: 'id', empty: 'Belum ada catatan.',
+    });
+    return lists().html(id);
+  }
   const ledgerForm = (kind, title, hint) => `<div class="card"><h3>${title}</h3><p class="hint">${hint}</p>
     <div class="row2"><div class="field"><label>Tanggal</label><input type="date" id="ld-${kind}" value="${esc(todayWib())}" max="${esc(todayWib())}"></div><div class="field"><label>Jumlah (Rp)</label><input id="la-${kind}" inputmode="numeric" placeholder="mis. 100000"></div></div>
     <div class="field"><label>Catatan (opsional)</label><input id="ln-${kind}" maxlength="120"></div>
     <button class="btn" data-act="ledger-add" data-kind="${kind}">Catat</button></div>`;
 
   async function pgKeuangan() {
-    const [f, led, bal, ot] = await Promise.all([rpc('admin_finance_summary'), rpc('admin_ledger_list'), aiBalance(), otLoad()]);
     // all-time totals for the money rows: the one-time products are counted apart from the subscriptions
-    const otAll = await rpc('admin_one_time_summary');
+    const [f, bal, otAll] = await Promise.all([rpc('admin_finance_summary'), aiBalance(), rpc('admin_one_time_summary')]);
+    otUi.fee = Number(otAll.fee_percent);
+    const [ot, wdList, tpList] = await Promise.all([otSection(), ledgerList('ledger-wd', 'withdrawal'), ledgerList('ledger-ai', 'ai_topup')]);
     const gross = Number(f.gross) + Number(otAll.gross), fee = Number(f.fee) + Number(otAll.fee), net = Number(f.net) + Number(otAll.net);
     const profitAll = Number(f.profit) + Number(otAll.net), availAll = Number(f.available) + Number(otAll.net);
-    const wd = led.filter((l) => l.kind === 'withdrawal'), tp = led.filter((l) => l.kind === 'ai_topup');
     const since = f.since ? new Date(f.since + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
     const balCard = bal.error
       ? `<p class="hint">Saldo belum bisa diambil: ${esc(bal.error)}</p>`
@@ -995,13 +1234,13 @@
         <tr><td><b>Estimasi keuntungan total</b></td><td class="n ${profitNeg ? 'down' : 'up'}"><b>${profitNeg ? '−' : ''}${rp(Math.abs(profitAll))}</b></td></tr>
         <tr><td>− Keuntungan yang sudah diambil</td><td class="n">${rp(f.withdrawn)}</td></tr>
         <tr><td><b>Keuntungan yang belum diambil</b></td><td class="n"><b>${availAll < 0 ? '−' : ''}${rp(Math.abs(availAll))}</b></td></tr></table></div></div>
-      ${otSection(ot)}
+      ${ot}
       <div class="grid g2">
-        <div>${ledgerForm('withdrawal', 'Keuntungan diambil', 'Catat setiap kali kamu menarik keuntungan.')}
-          <div class="card" style="margin-top:14px"><h3>Riwayat pengambilan</h3><div class="tablewrap"><table>${ledgerRows(wd)}</table></div></div></div>
-        <div>${ledgerForm('ai_topup', 'Tambah modal AI', 'Catat setiap kali kamu mengisi saldo DeepSeek.')}
-          <div class="card" style="margin-top:14px"><h3>Riwayat modal AI</h3><div class="tablewrap"><table>${ledgerRows(tp)}</table></div></div></div>
-      </div>`;
+        ${ledgerForm('withdrawal', 'Keuntungan diambil', 'Catat setiap kali kamu menarik keuntungan.')}
+        ${ledgerForm('ai_topup', 'Tambah modal AI', 'Catat setiap kali kamu mengisi saldo DeepSeek.')}
+      </div>
+      ${listCard('Riwayat pengambilan', '', wdList, 'margin-top:14px')}
+      ${listCard('Riwayat modal AI', '', tpList, 'margin-top:14px')}`;
   }
   async function ledgerAdd(kind) {
     const amount = Number(String($('#la-' + kind).value).replace(/[^0-9]/g, ''));
@@ -1019,30 +1258,50 @@
   // ------------------------------------------------------------------ Produk sekali beli (Traktir Matcha, dicatat tangan)
   const OT_PRODUCTS = [['matcha_kecil', 'Matcha kecil'], ['matcha_sedang', 'Matcha sedang'], ['matcha_besar', 'Matcha besar']];
   const otName = (id) => (OT_PRODUCTS.find((p) => p[0] === id) || [id, id])[1];
-  const otUi = { from: '', to: '' };
+  const otUi = { rows: {}, fee: 15, turn: 0 };
   const wibLocal = (iso) => (iso ? new Date(new Date(iso).getTime() + 7 * 3600e3).toISOString().slice(0, 16) : '');
   const moneyIn = (n, cur) => (cur === 'IDR' ? rp(n) : cur + ' ' + Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 }));
-  async function otLoad() {
-    const from = otUi.from ? new Date(otUi.from + 'T00:00:00+07:00').toISOString() : null;
-    const to = otUi.to ? new Date(new Date(otUi.to + 'T00:00:00+07:00').getTime() + 86400e3).toISOString() : null;
-    const [list, sum] = await Promise.all([rpc('admin_one_time_list', { p_from: from, p_to: to }), rpc('admin_one_time_summary', { p_from: from, p_to: to })]);
-    return { list, sum };
+  // the totals follow what the list shows (search, dates, filters): they add up every matching row
+  async function otTotals() {
+    try {
+      const rows = await lists().all('onetime');
+      const gross = rows.reduce((a, p) => a + Number(p.amount_idr || 0), 0);
+      const other = rows.filter((p) => p.amount_idr == null).length;
+      return `<b>${num(rows.length)}</b> pembelian · kotor <b>${rp(gross)}</b> · bersih setelah potongan ${num(otUi.fee)}% <b>${rp(gross * (1 - otUi.fee / 100))}</b>${other ? ` · ${chip('am', num(other) + ' pembelian mata uang lain tidak dihitung')}` : ''}`;
+    } catch (e) { return `<span class="down">Total belum bisa dihitung: ${esc(e.message || e)}</span>`; }
   }
-  function otSection(ot) {
-    const rows = ot.list.map((p) => `<tr><td>${when(p.purchased_at)}<br><span class="hint">${esc(p.note || '')}</span></td>
-      <td><b>${esc(otName(p.product_id))}</b>${p.account_email ? `<br><span class="hint">${esc(p.account_email)}</span>` : ''}${p.order_id ? `<br><span class="hint mono pm">${esc(p.order_id)}</span>` : ''}</td>
-      <td class="n">${esc(moneyIn(p.amount, p.currency))}</td>
-      <td class="n"><button class="btn sm sec" data-act="ot-edit" data-id="${esc(p.id)}">Ubah</button> <button class="btn sm sec" data-act="ot-del" data-id="${esc(p.id)}">Hapus</button></td></tr>`).join('');
-    otUi.rows = Object.fromEntries(ot.list.map((p) => [p.id, p]));
-    const s = ot.sum;
+  async function otPaint() {
+    const mine = ++otUi.turn;
+    const html = await otTotals();
+    const box = $('#ot-sum');
+    if (box && mine === otUi.turn) box.innerHTML = html;
+  }
+  async function otSection() {
+    lists().define('onetime', {
+      unit: 'pembelian', rpc: 'admin_one_time_list', args: () => ({}),
+      columns: [
+        { label: 'Tanggal', sort: 'purchased_at', cell: (p) => `${when(p.purchased_at)}${p.note ? sub(esc(p.note)) : ''}` },
+        { label: 'Produk', sort: 'product_id', cell: (p) => `<b>${esc(otName(p.product_id))}</b>${p.order_id ? sub(`<span class="mono pm">${esc(p.order_id)}</span>`) : ''}` },
+        { label: 'Pembeli', sort: 'account_email', cell: (p) => esc(p.account_email || '-') },
+        { label: 'Jumlah', sort: 'amount_idr', cls: 'n', title: 'Urutkan menurut nilai rupiah', cell: (p) => esc(moneyIn(p.amount, p.currency)) },
+        { label: '', cls: 'n', cell: (p) => `<button class="btn sm sec" data-act="ot-edit" data-id="${esc(p.id)}">Ubah</button> <button class="btn sm sec" data-act="ot-del" data-id="${esc(p.id)}">Hapus</button>` },
+      ],
+      search: ['product_id', 'account_email', 'order_id', 'note'], searchPlaceholder: 'cari email, order id, catatan',
+      date: 'purchased_at',
+      filters: [
+        { key: 'produk', label: 'Produk', options: [...OT_PRODUCTS.map(([k, t]) => [k, t, [['eq', 'product_id', k]]]), ['lain', 'Lainnya', OT_PRODUCTS.map(([k]) => ['neq', 'product_id', k])]] },
+        { key: 'uang', label: 'Mata uang', options: [['IDR', 'IDR', [['eq', 'currency', 'IDR']]], ['USD', 'USD', [['eq', 'currency', 'USD']]], ['lain', 'Lainnya', [['neq', 'currency', 'IDR'], ['neq', 'currency', 'USD']]]] },
+      ],
+      sort: 'purchased_at', desc: true, tie: 'id', empty: 'Belum ada.',
+      tools: '<button class="btn sm" data-act="ot-edit" data-id="">Tambah</button>',
+      onRows: (rows) => { for (const p of rows) otUi.rows[p.id] = p; if ($('#ot-sum')) otPaint(); },
+    });
+    const list = await lists().html('onetime');
+    const totals = await otTotals();
     return `<div class="card" style="margin-bottom:14px"><h3>Produk sekali beli</h3>
       <p class="hint">Traktir Matcha dan produk sekali beli lain dari Google Play. Aplikasi belum mengirim pembelian ini ke server, jadi catat sendiri dari daftar pesanan Play Console. Dihitung terpisah dari langganan.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:end">
-        <div class="field" style="margin:0"><label>Dari</label><input id="ot-from" type="date" value="${esc(otUi.from)}"></div>
-        <div class="field" style="margin:0"><label>Sampai</label><input id="ot-to" type="date" value="${esc(otUi.to)}"></div>
-        <button class="btn sm sec" data-act="ot-filter">Terapkan</button><button class="btn sm" data-act="ot-edit" data-id="">Tambah</button></div>
-      <p style="margin:0 0 10px"><b>${num(s.n)}</b> pembelian · kotor <b>${rp(s.gross)}</b> · bersih setelah potongan ${num(s.fee_percent)}% <b>${rp(s.net)}</b>${Number(s.unconverted) ? ` · ${chip('am', num(s.unconverted) + ' pembelian mata uang lain tidak dihitung')}` : ''}</p>
-      <div class="tablewrap"><table><tr><th>Tanggal</th><th>Produk</th><th class="n">Jumlah</th><th></th></tr>${rows || '<tr><td colspan="4" class="hint">Belum ada.</td></tr>'}</table></div></div>`;
+      <p id="ot-sum" style="margin:0 0 10px">${totals}</p>
+      ${list}</div>`;
   }
   function otEdit(el) {
     const p = el.dataset.id ? otUi.rows[el.dataset.id] : null;
@@ -1103,16 +1362,27 @@
   }
 
   // ------------------------------------------------------------------ Promo (kuota AI tambahan untuk Free)
-  const promoUi = { q: '' };
   const wibDate = (iso) => (iso ? new Date(new Date(iso).getTime() + 7 * 3600e3).toISOString().slice(0, 10) : '');
   const wibEnd = (v) => (v ? new Date(v + 'T23:59:00+07:00').toISOString() : null);
   const wibStart = (v) => (v ? new Date(v + 'T00:00:00+07:00').toISOString() : null);
   async function pgPromo() {
-    const [st, list] = await Promise.all([rpc('admin_promo_settings'), rpc('admin_user_promos', { p_q: promoUi.q })]);
-    const rows = list.map((p) => `<tr><td><b>${esc(p.account_key)}</b>${p.note ? `<br><span class="hint">${esc(p.note)}</span>` : ''}</td>
-      <td class="n">+${p.amount}</td><td>${p.expires_at ? when(p.expires_at) : 'tanpa batas'}</td>
-      <td>${p.active ? chip('gr', 'Aktif') : (p.enabled ? chip('am', 'Berakhir') : chip('rd', 'Mati'))}</td>
-      <td class="n"><button class="btn sm sec" data-act="promo-edit" data-id="${esc(p.id)}" data-email="${esc(p.account_key)}" data-amount="${p.amount}" data-exp="${esc(wibDate(p.expires_at))}" data-en="${p.enabled ? 1 : 0}" data-note="${esc(p.note || '')}">Ubah</button></td></tr>`).join('');
+    lists().define('promos', {
+      unit: 'promo', rpc: 'admin_user_promos', args: () => ({ p_q: '' }),
+      columns: [
+        { label: 'Akun', sort: 'account_key', cell: (p) => `<b>${esc(p.account_key)}</b>${p.note ? sub(esc(p.note)) : ''}` },
+        { label: 'Tambahan', sort: 'amount', cls: 'n', cell: (p) => '+' + num(p.amount) },
+        { label: 'Berakhir', sort: 'expires_at', cls: 'nw', cell: (p) => (p.expires_at ? when(p.expires_at) : 'tanpa batas') },
+        { label: 'Dibuat', sort: 'created_at', cls: 'nw', cell: (p) => when(p.created_at) },
+        { label: 'Status', sort: 'active', cell: (p) => (p.active ? chip('gr', 'Aktif') : (p.enabled ? chip('am', 'Berakhir') : chip('red', 'Mati'))) },
+        { label: '', cls: 'n', cell: (p) => `<button class="btn sm sec" data-act="promo-edit" data-id="${esc(p.id)}" data-email="${esc(p.account_key)}" data-amount="${esc(p.amount)}" data-exp="${esc(wibDate(p.expires_at))}" data-en="${p.enabled ? 1 : 0}" data-note="${esc(p.note || '')}">Ubah</button>` },
+      ],
+      search: ['account_key', 'note'], searchPlaceholder: 'cari email atau catatan',
+      date: 'created_at', dateLabel: 'Dibuat dari',
+      filters: [{ key: 'status', label: 'Status', options: [['aktif', 'Aktif', [['is', 'active', true]]], ['berakhir', 'Berakhir', [['is', 'enabled', true], ['is', 'active', false]]], ['mati', 'Mati', [['is', 'enabled', false]]]] }],
+      sort: 'created_at', desc: true, tie: 'id', empty: 'Belum ada.',
+      tools: '<button class="btn sm" data-act="promo-edit" data-id="">Tambah</button><button class="btn sm sec" data-act="promo-bulk">Ubah banyak</button>',
+    });
+    const [st, list] = await Promise.all([rpc('admin_promo_settings'), lists().html('promos')]);
     return `<h1>Promo</h1><p class="sub">Kuota AI tambahan untuk akun Free (dasarnya ${st.free_base} per hari). Promo pengguna baru menggantikan promo umum selama berlaku, tidak ditumpuk. Setiap perubahan tercatat di log admin.</p>
       <div class="grid g2">
         <div class="card"><h3>Promo umum</h3><p class="hint">Untuk semua akun Free.</p>
@@ -1126,9 +1396,7 @@
           <div class="field"><label>Berlaku untuk akun sejak (tanggal, 00:00 WIB)</label><input id="pn-since" type="date" value="${esc(wibDate(st.new_user_since))}"></div>
           <button class="btn" data-act="promo-new">Simpan</button></div>
       </div>
-      <div class="card"><h3>Promo per pengguna</h3><p class="hint">Kalau satu akun punya beberapa yang aktif, yang terbesar dipakai.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input id="pq" class="sm-input" placeholder="Cari email" value="${esc(promoUi.q)}"><button class="btn sm sec" data-act="promo-search">Cari</button><button class="btn sm" data-act="promo-edit" data-id="">Tambah</button><button class="btn sm sec" data-act="promo-bulk">Ubah banyak</button></div>
-        <div class="tablewrap"><table><tr><th>Akun</th><th class="n">Tambahan</th><th>Berakhir</th><th>Status</th><th></th></tr>${rows || '<tr><td colspan="5" class="hint">Belum ada.</td></tr>'}</table></div></div>`;
+      ${listCard('Promo per pengguna', 'Kalau satu akun punya beberapa yang aktif, yang terbesar dipakai.', list, 'margin-top:14px')}`;
   }
   function promoNum(id, max) {
     const n = parseInt($(id).value, 10);
@@ -1238,22 +1506,72 @@
 
   // ------------------------------------------------------------------ Pengaman sinkron (kuota, batas kecepatan, akun yang kena batas)
   const MB = (b) => (b / 1048576).toFixed(1) + ' MB';
+  // these rows arrive inside two JSON answers, so the lists page them in the browser
+  let sy = { largest: [], writers: [], hits: [], wallets: [], accounts: [] };
+  const hitGroup = (k) => (/^sync_quota/.test(k) ? 'kuota' : /^content_/.test(k) ? 'isi' : /^(push|replace)_/.test(k) ? 'kecepatan' : /^shared_/.test(k) ? 'bersama' : 'lain');
+  const fullFilter = { key: 'isi', label: 'Terpakai', options: [['penuh', 'Penuh (100% ke atas)', [['gte', 'percent', 100]]], ['hampir', 'Di bawah 100%', [['lt', 'percent', 100]]]] };
   async function pgSinkron() {
-    const o = await rpc('admin_sync_overview', { p_limit: 20 });
-    const s = await rpc('admin_shared_wallet_watch', { p_limit: 20 });
-    const sharedWallets = s.wallets.map((x) => `<tr><td><b>${esc(x.owner || '-')}</b><br><span class="hint mono">${esc(x.shared_wallet_id)}</span></td><td class="n">${x.members}</td><td class="n">${x.rows} (${x.percent}%)</td></tr>`).join('');
-    const sharedAccounts = s.accounts.map((x) => `<tr><td><b>${esc(x.email)}</b></td><td class="n">${x.rows} (${x.percent}%)</td></tr>`).join('');
-    const largest = o.largest.map((x) => `<tr><td><b>${esc(x.email)}</b><br><span class="hint">${esc(x.tier)}</span></td><td class="n">${x.live_rows} (${x.rows_percent ?? 0}%)</td><td class="n">${x.total_rows}</td><td class="n">${MB(x.bytes)} (${x.bytes_percent ?? 0}%)</td></tr>`).join('');
-    const writers = o.writers_today.map((x) => `<tr><td><b>${esc(x.email)}</b></td><td class="n">${x.rows}</td><td class="n">${x.push_rows}</td><td class="n">${x.replace_rows}</td><td class="n">${x.claude_rows}</td></tr>`).join('');
-    const hits = o.hits.map((x) => `<tr><td>${when(x.at)}</td><td><b>${esc(x.email)}</b></td><td>${esc(x.kind)}</td><td class="hint">${esc(x.detail || '')}</td></tr>`).join('');
+    // 100 is the most these two functions give per list
+    const [o, s] = await Promise.all([rpc('admin_sync_overview', { p_limit: 100 }), rpc('admin_shared_wallet_watch', { p_limit: 100 })]);
+    sy = { largest: o.largest, writers: o.writers_today, hits: o.hits.map((x) => ({ ...x, group: hitGroup(String(x.kind)) })), wallets: s.wallets, accounts: s.accounts };
+    const email = { label: 'Akun', sort: 'email', cell: (x) => `<b>${esc(x.email)}</b>` };
+    const count = (label, col) => ({ label, sort: col, cls: 'n', cell: (x) => num(x[col]) });
+    const byEmail = { search: ['email'], searchPlaceholder: 'cari email' };
+    lists().define('sy-big', {
+      unit: 'akun', rows: () => sy.largest, ...byEmail,
+      columns: [
+        { ...email, cell: (x) => `<b>${esc(x.email)}</b>${sub(esc(x.tier))}` },
+        { label: 'Baris hidup', sort: 'live_rows', cls: 'n', cell: (x) => `${num(x.live_rows)} (${num(x.rows_percent)}%)` },
+        count('Total (tombstone)', 'total_rows'),
+        { label: 'Ukuran', sort: 'bytes', cls: 'n', cell: (x) => `${MB(x.bytes)} (${num(x.bytes_percent)}%)` },
+      ],
+      filters: [{ key: 'paket', label: 'Paket', options: tierOptions('tier') }],
+      sort: 'bytes', desc: true, empty: 'Belum ada.',
+      tools: '<button class="btn sm sec" data-act="sync-recount">Hitung ulang semua penghitung</button>',
+    });
+    lists().define('sy-write', {
+      unit: 'akun', rows: () => sy.writers, ...byEmail,
+      columns: [email, count('Baris', 'rows'), count('Dorong', 'push_rows'), count('Pindah/pulihkan', 'replace_rows'), count('Claude', 'claude_rows')],
+      filters: [{ key: 'jenis', label: 'Jenis', options: [['dorong', 'Ada dorong', [['gt', 'push_rows', 0]]], ['pindah', 'Ada pindah/pulihkan', [['gt', 'replace_rows', 0]]], ['claude', 'Ada Claude', [['gt', 'claude_rows', 0]]]] }],
+      sort: 'rows', desc: true, empty: 'Belum ada.',
+    });
+    lists().define('sy-hit', {
+      unit: 'kejadian', rows: () => sy.hits,
+      columns: [
+        { label: 'Waktu', sort: 'at', cls: 'nw', cell: (x) => when(x.at) },
+        email,
+        { label: 'Jenis', sort: 'kind', cell: (x) => esc(x.kind) },
+        { label: 'Keterangan', sort: 'detail', cell: (x) => `<span class="hint">${esc(x.detail || '')}</span>` },
+      ],
+      search: ['email', 'kind', 'detail'], searchPlaceholder: 'cari email, jenis, keterangan',
+      date: 'at',
+      filters: [{ key: 'jenis', label: 'Jenis', options: [['kuota', 'Kuota penuh'], ['isi', 'Isi melanggar batas'], ['kecepatan', 'Kecepatan'], ['bersama', 'Wallet bersama'], ['lain', 'Lainnya']].map(([k, t]) => [k, t, [['eq', 'group', k]]]) }],
+      sort: 'at', desc: true, empty: 'Tidak ada.',
+    });
+    lists().define('sy-wallet', {
+      unit: 'wallet', rows: () => sy.wallets,
+      columns: [
+        { label: 'Pemilik', sort: 'owner', cell: (x) => `<b>${esc(x.owner || '-')}</b>${sub(`<span class="mono">${esc(x.shared_wallet_id)}</span>`)}` },
+        count('Anggota', 'members'),
+        { label: 'Catatan', sort: 'rows', cls: 'n', cell: (x) => `${num(x.rows)} (${num(x.percent)}%)` },
+      ],
+      search: ['owner', 'shared_wallet_id'], searchPlaceholder: 'cari pemilik atau id wallet',
+      filters: [fullFilter],
+      sort: 'rows', desc: true, empty: 'Tidak ada.',
+    });
+    lists().define('sy-shared', {
+      unit: 'akun', rows: () => sy.accounts, ...byEmail,
+      columns: [email, { label: 'Catatan di semua wallet bersama', sort: 'rows', cls: 'n', cell: (x) => `${num(x.rows)} (${num(x.percent)}%)` }],
+      filters: [fullFilter],
+      sort: 'rows', desc: true, empty: 'Tidak ada akun di atas batas pantau.',
+    });
+    const [big, writers, hits, wallets, shared] = await Promise.all(['sy-big', 'sy-write', 'sy-hit', 'sy-wallet', 'sy-shared'].map((id) => lists().html(id)));
     return `<h1>Pengaman sinkron</h1><p class="sub">Kuota per paket, batas kecepatan, dan batas isi untuk mode online dan Claude. Angkanya ada di Rilis dan pengaturan, Parameter (awalan sync_, shared_ dan mcp_write_rows_per_day), bisa diubah tanpa build. Akun yang kena batas tercatat 30 hari.</p>
-      <div class="card"><h3>Akun terbesar</h3><div class="tablewrap"><table><tr><th>Akun</th><th class="n">Baris hidup</th><th class="n">Total (tombstone)</th><th class="n">Ukuran</th></tr>${largest || '<tr><td colspan="4" class="hint">Belum ada.</td></tr>'}</table></div>
-        <div style="margin-top:10px"><button class="btn sm sec" data-act="sync-recount">Hitung ulang semua penghitung</button></div></div>
-      <div class="card"><h3>Paling sering menulis hari ini</h3><div class="tablewrap"><table><tr><th>Akun</th><th class="n">Baris</th><th class="n">Dorong</th><th class="n">Pindah/pulihkan</th><th class="n">Claude</th></tr>${writers || '<tr><td colspan="5" class="hint">Belum ada.</td></tr>'}</table></div></div>
-      <div class="card"><h3>Kena batas (7 hari, ${o.hits_7d} kejadian)</h3><div class="tablewrap"><table><tr><th>Waktu</th><th>Akun</th><th>Jenis</th><th>Keterangan</th></tr>${hits || '<tr><td colspan="4" class="hint">Tidak ada.</td></tr>'}</table></div>
-        <p class="hint">Jenis: sync_quota_* (kuota penuh), content_* (isi melanggar batas), push_*, replace_* (kecepatan), shared_* (wallet bersama, dilaporkan app 2.0.0 sesudah ditolak; app lama tidak tercatat). Batas harian Claude: lihat kolom Claude di atas.</p></div>
-      <div class="card"><h3>Wallet bersama di atas ${s.watch_percent}% kuota</h3><p class="hint">Kuota ${s.wallet_limit} catatan per wallet dan ${s.account_limit} per akun. Wallet terbesar sekarang ${s.largest_wallet_rows} catatan.</p><div class="tablewrap"><table><tr><th>Pemilik</th><th class="n">Anggota</th><th class="n">Catatan</th></tr>${sharedWallets || '<tr><td colspan="3" class="hint">Tidak ada.</td></tr>'}</table></div>
-        <div class="tablewrap" style="margin-top:10px"><table><tr><th>Akun</th><th class="n">Catatan di semua wallet bersama</th></tr>${sharedAccounts || '<tr><td colspan="2" class="hint">Tidak ada akun di atas batas pantau.</td></tr>'}</table></div></div>`;
+      ${listCard('Akun terbesar', '100 akun terbesar.', big)}
+      ${listCard('Paling sering menulis hari ini', 'Paling banyak 100 akun.', writers, 'margin-top:14px')}
+      ${listCard(`Kena batas (7 hari, ${num(o.hits_7d)} kejadian)`, 'Daftar memuat 100 kejadian terbaru. Jenis: sync_quota_* (kuota penuh), content_* (isi melanggar batas), push_*, replace_* (kecepatan), shared_* (wallet bersama, dilaporkan app 2.0.0 sesudah ditolak; app lama tidak tercatat). Batas harian Claude: lihat kolom Claude di atas.', hits, 'margin-top:14px')}
+      ${listCard(`Wallet bersama di atas ${num(s.watch_percent)}% kuota`, `Kuota ${num(s.wallet_limit)} catatan per wallet dan ${num(s.account_limit)} per akun. Wallet terbesar sekarang ${num(s.largest_wallet_rows)} catatan.`, wallets, 'margin-top:14px')}
+      ${listCard('Akun di atas batas pantau (semua wallet bersama)', '', shared, 'margin-top:14px')}`;
   }
   async function syncRecount() {
     try {
@@ -1264,8 +1582,52 @@
   }
 
   // ------------------------------------------------------------------ Rilis & pengaturan
+  const AUDIT_GROUPS = [
+    ['paket', 'Paket', ['set_tier', 'set_business_exception']],
+    ['kuota', 'Kuota dan sinkron', ['reset_quota_account', 'reset_quota_all', 'recount_sync_usage']],
+    ['promo', 'Promo', ['set_global_promo', 'set_new_user_promo', 'set_user_promo', 'bulk_user_promo']],
+    ['uang', 'Keuangan', ['ledger_add', 'ledger_delete', 'one_time_add', 'one_time_update', 'one_time_delete']],
+    ['atur', 'Rilis dan pengaturan', ['set_release', 'set_flag', 'set_parameter', 'set_setting', 'set_mcp_access']],
+  ];
   async function pgRilis() {
-    const [rel, flags, params, audit, sets] = await Promise.all([rpc('admin_get_release'), rpc('admin_list_flags'), rpc('admin_list_parameters'), rpc('admin_audit_list', { p_limit: 15 }), rpc('admin_get_settings')]);
+    lists().define('flags', {
+      unit: 'fitur', rows: () => rpc('admin_list_flags'),
+      columns: [
+        { label: 'Fitur', sort: 'key', cell: (f) => `<b>${esc(f.key)}</b>` },
+        { label: 'Diubah', sort: 'updated_at', cls: 'nw', cell: (f) => when(f.updated_at) },
+        { label: 'Menyala', sort: 'enabled', cls: 'n', cell: (f) => `<span class="switch ${f.enabled ? 'on' : ''}" data-act="flag" data-key="${esc(f.key)}"></span>` },
+      ],
+      search: ['key'], searchPlaceholder: 'cari fitur',
+      date: 'updated_at', dateLabel: 'Diubah dari',
+      filters: [{ key: 'status', label: 'Status', options: [['on', 'Menyala', [['eq', 'enabled', true]]], ['off', 'Mati', [['eq', 'enabled', false]]]] }],
+      sort: 'key', desc: false,
+    });
+    lists().define('params', {
+      unit: 'parameter', rows: async () => (await rpc('admin_list_parameters')).map((p) => ({ ...p, prefix: String(p.key).split('_')[0] + '_' })),
+      columns: [
+        { label: 'Parameter', sort: 'key', cell: (p) => `<b>${esc(p.key)}</b>` },
+        { label: 'Nilai', sort: 'value', cell: (p) => `<div style="display:flex;gap:8px;min-width:220px"><input class="sm-input" data-pkey="${esc(p.key)}" value="${esc(p.value)}" aria-label="${esc(p.key)}"><button class="btn sm" data-act="param-save" data-key="${esc(p.key)}">Simpan</button></div>` },
+        { label: 'Diubah', sort: 'updated_at', cls: 'nw', cell: (p) => when(p.updated_at) },
+      ],
+      search: ['key', 'value'], searchPlaceholder: 'cari nama atau nilai',
+      date: 'updated_at', dateLabel: 'Diubah dari',
+      filters: [{ key: 'awalan', label: 'Awalan', options: ['ai_', 'sync_', 'shared_', 'mcp_', 'db_'].map((g) => [g, g, [['eq', 'prefix', g]]]) }],
+      sort: 'key', desc: false,
+    });
+    lists().define('audit', {
+      unit: 'aksi', rpc: 'admin_audit_list', args: () => ({ p_limit: 100000 }),
+      columns: [
+        { label: 'Waktu', sort: 'at', cls: 'nw', cell: (a) => when(a.at) },
+        { label: 'Admin', sort: 'admin_email', cell: (a) => esc(a.admin_email) },
+        { label: 'Aksi', sort: 'action', cell: (a) => `<b>${esc(a.action)}</b>` },
+        { label: 'Rincian', cell: (a) => `<span class="hint mono pm">${esc(JSON.stringify(a.detail))}</span>` },
+      ],
+      search: ['admin_email', 'action'], searchPlaceholder: 'cari email atau aksi',
+      date: 'at',
+      filters: [{ key: 'jenis', label: 'Jenis', options: AUDIT_GROUPS.map(([k, t, a]) => [k, t, [['in', 'action', a]]]) }],
+      sort: 'at', desc: true, empty: 'Belum ada.',
+    });
+    const [rel, sets, flags, params, audit] = await Promise.all([rpc('admin_get_release'), rpc('admin_get_settings'), lists().html('flags'), lists().html('params'), lists().html('audit')]);
     const SET_LABEL = { price_pro: 'Harga Pro per bulan', price_max: 'Harga Max per bulan', intro_pro: 'Pro bulan pertama (diskon)', intro_max: 'Max bulan pertama (diskon)', yearly_pro: 'Pro per tahun', yearly_max: 'Max per tahun', google_fee_percent: 'Potongan Google (%)' };
     return `<h1>Rilis dan pengaturan</h1><p class="sub">Versi aplikasi, fitur yang bisa dinyalakan, dan parameter. Setiap perubahan dicatat di riwayat.</p>
       <div class="grid g2">
@@ -1274,11 +1636,11 @@
           <div class="field"><label>Versi minimum (di bawah ini dipaksa update)</label><input id="rm" value="${esc(rel.minimum_required_version)}"></div>
           <div class="field"><label>Pesan (opsional)</label><input id="rmsg" value="${esc(rel.message ?? '')}"></div>
           <div class="warn">Menaikkan versi minimum memblokir app versi lama. Cek dulu.</div><button class="btn" data-act="rel-save">Simpan</button></div>
-        <div class="card"><h3>Fitur</h3><p class="hint">Tabel app_feature_flags. Ketuk untuk menyalakan atau mematikan.</p><div class="tablewrap"><table>${flags.map((f) => `<tr><td><b>${esc(f.key)}</b><br><span class="hint">${when(f.updated_at)}</span></td><td class="n"><span class="switch ${f.enabled ? 'on' : ''}" data-act="flag" data-key="${esc(f.key)}"></span></td></tr>`).join('')}</table></div></div>
-        <div class="card"><h3>Parameter</h3><p class="hint">Tabel app_parameters (angka kuota dan harga ada di sini). Catatan pembaruan diubah lewat migrasi.</p>${params.map((p) => `<div class="field"><label>${esc(p.key)}</label><div style="display:flex;gap:8px"><input class="sm-input" data-pkey="${esc(p.key)}" value="${esc(p.value)}"><button class="btn sm" data-act="param-save" data-key="${esc(p.key)}">Simpan</button></div></div>`).join('')}</div>
         <div class="card"><h3>Asumsi estimasi keuntungan</h3><p class="hint">Dipakai di Ringkasan. Samakan dengan harga di Play Console.</p>${sets.map((x) => `<div class="field"><label>${esc(SET_LABEL[x.key] || x.key)}</label><div style="display:flex;gap:8px"><input class="sm-input" inputmode="decimal" data-skey="${esc(x.key)}" value="${esc(x.value)}"><button class="btn sm" data-act="set-save" data-key="${esc(x.key)}">Simpan</button></div></div>`).join('')}</div>
-        <div class="card"><h3>Riwayat aksi admin</h3><p class="hint">15 terakhir</p><div class="tablewrap"><table>${audit.map((a) => `<tr><td>${when(a.at)}<br><span class="hint">${esc(a.admin_email)}</span></td><td><b>${esc(a.action)}</b><br><span class="hint mono pm">${esc(JSON.stringify(a.detail))}</span></td></tr>`).join('') || '<tr><td class="hint">Belum ada.</td></tr>'}</table></div></div>
-      </div>`;
+      </div>
+      ${listCard('Fitur', 'Tabel app_feature_flags. Ketuk untuk menyalakan atau mematikan.', flags, 'margin-top:14px')}
+      ${listCard('Parameter', 'Tabel app_parameters (angka kuota dan harga ada di sini). Catatan pembaruan diubah lewat migrasi.', params, 'margin-top:14px')}
+      ${listCard('Riwayat aksi admin', '', audit, 'margin-top:14px')}`;
   }
   async function relSave() {
     const b = $('#rb').value.trim();
@@ -1316,25 +1678,23 @@
       'mfa-verify': () => mfaVerify(el.dataset.factor),
       'ann-resolve': () => annResolve(el.dataset.id), 'ann-update': () => annUpdateModal(el.dataset.id), 'ann-update-save': () => annUpdateSave(el.dataset.id),
       'ann-push': () => confirm('Kirim push ke semua user?') && sendPush(el.dataset.id),
-      usearch: () => { userQuery = $('#uq').value.trim(); route(); },
       unmask: () => { unmask = !unmask; route(); },
       tier: () => tierModal(el.dataset.email, el.dataset.type), 'tier-save': () => tierSave(el.dataset.email),
-      'ot-edit': () => otEdit(el), 'ot-save': () => otSave(el.dataset.id), 'ot-del': () => otDel(el.dataset.id), 'ot-filter': () => { otUi.from = $('#ot-from').value; otUi.to = $('#ot-to').value; route(); },
-      'promo-sw': () => el.classList.toggle('on'), 'claude-save': claudeSave, 'sync-recount': syncRecount, 'claude-clear': claudeClear, 'promo-global': promoGlobalSave, 'promo-new': promoNewSave, 'promo-edit': () => promoEdit(el), 'promo-user-save': () => promoUserSave(el.dataset.id), 'promo-bulk': promoBulk, 'promo-bulk-save': promoBulkSave, 'promo-search': () => { promoUi.q = $('#pq').value.trim(); route(); },
+      'ot-edit': () => otEdit(el), 'ot-save': () => otSave(el.dataset.id), 'ot-del': () => otDel(el.dataset.id),
+      'promo-sw': () => el.classList.toggle('on'), 'claude-save': claudeSave, 'sync-recount': syncRecount, 'claude-clear': claudeClear, 'promo-global': promoGlobalSave, 'promo-new': promoNewSave, 'promo-edit': () => promoEdit(el), 'promo-user-save': () => promoUserSave(el.dataset.id), 'promo-bulk': promoBulk, 'promo-bulk-save': promoBulkSave,
       biz: () => bizModal(el.dataset.email), 'biz-save': () => bizSave(el.dataset.email),
       'cost-days': () => { cost.days = +el.dataset.v; route(); },
-      'use-days': () => { usage.days = +el.dataset.v; usage.open = {}; route(); }, 'use-metric': () => { usage.metric = el.dataset.v; route(); }, 'use-sys': () => { usage.hideSys = !usage.hideSys; route(); }, 'use-open': () => { usage.open[el.dataset.k] = !usage.open[el.dataset.k]; route(); }, 'cost-own': () => { cost.hideOwn = !cost.hideOwn; route(); },
+      'use-days': () => { usage.days = +el.dataset.v; usage.open = ''; route(); }, 'use-metric': () => { usage.metric = el.dataset.v; route(); }, 'use-sys': () => { usage.hideSys = !usage.hideSys; route(); }, 'use-open': () => usageOpen(el.dataset.k), 'cost-own': () => { cost.hideOwn = !cost.hideOwn; route(); },
       'quota-one': quotaOne, 'quota-all': quotaAllModal, 'quota-all-do': quotaAllDo,
-      'ai-tab': () => { aip.tab = el.dataset.v; sgSave(); route(); }, 'ai-metric': () => { aip.metric = el.dataset.v; sgSave(); route(); }, 'ai-usearch': () => { aip.uq = ($('#aiq').value || '').trim(); sgSave(); route(); }, 'ai-pick': () => { aip.account = el.dataset.email; aip.tab = 'user'; aip.uq = ''; sgSave(); route(); }, 'ai-clear': () => { aip.account = ''; sgSave(); route(); }, 'ai-tier': () => { aip.list.tier = el.dataset.v; aip.list.page = 0; sgSave(); route(); }, 'ai-lrange': () => { aip.list.range = el.dataset.v; aip.list.page = 0; sgSave(); route(); }, 'ai-lsearch': () => { aip.list.q = ($('#aiq').value || '').trim(); aip.list.page = 0; sgSave(); route(); }, 'ai-page': () => { aip.list.page = Math.max(0, aip.list.page + Number(el.dataset.d)); sgSave(); route(); }, 'ai-csv': aiCsv, 'pl-toggle': playToggle, 'pl-save': playSaveVideo, 'pl-fmt': () => { play.fmt = el.dataset.v; $$('[data-act=pl-fmt]').forEach((b) => b.classList.toggle('on', b.dataset.v === play.fmt)); }, 'pl-replay': playReplay, 'pl-speed': () => { play.speed = el.dataset.v; $$('[data-act=pl-speed]').forEach((b) => b.classList.toggle('on', b.dataset.v === play.speed)); },'rel-save': relSave, 'ledger-add': () => ledgerAdd(el.dataset.kind), 'ledger-del': () => ledgerDel(el.dataset.id), 'sg-type': () => { prefOf(el.dataset.c).type = el.dataset.v; sgSave(); route(); }, 'sg-range': () => { prefOf(el.dataset.c).range = el.dataset.v; sgSave(); route(); }, 'sg-metric': () => { prefOf(el.dataset.c).metric = el.dataset.v; sgSave(); route(); }, 'set-save': () => setSave(el.dataset.key), 'sum-days': () => { sumDays = +el.dataset.v; route(); }, flag: () => flagToggle(el), 'param-save': () => paramSave(el.dataset.key),
+      'ai-tab': () => { aip.tab = el.dataset.v; sgSave(); route(); }, 'ai-metric': () => { aip.metric = el.dataset.v; sgSave(); route(); }, 'ai-pick': () => { aip.account = el.dataset.email; aip.tab = 'user'; sgSave(); route(); window.scrollTo(0, 0); }, 'ai-clear': () => { aip.account = ''; sgSave(); route(); }, 'ai-tier': () => { aip.list.tier = el.dataset.v; sgSave(); redraw(); }, 'ai-lrange': () => { aip.list.range = el.dataset.v; sgSave(); redraw(); }, 'ai-csv': aiCsv, 'pl-toggle': playToggle, 'pl-save': playSaveVideo, 'pl-fmt': () => { play.fmt = el.dataset.v; $$('[data-act=pl-fmt]').forEach((b) => b.classList.toggle('on', b.dataset.v === play.fmt)); }, 'pl-replay': playReplay, 'pl-speed': () => { play.speed = el.dataset.v; $$('[data-act=pl-speed]').forEach((b) => b.classList.toggle('on', b.dataset.v === play.speed)); },'rel-save': relSave, 'ledger-add': () => ledgerAdd(el.dataset.kind), 'ledger-del': () => ledgerDel(el.dataset.id), 'sg-type': () => { prefOf(el.dataset.c).type = el.dataset.v; sgSave(); redraw(); }, 'sg-range': () => { prefOf(el.dataset.c).range = el.dataset.v; sgSave(); redraw(); }, 'sg-metric': () => { prefOf(el.dataset.c).metric = el.dataset.v; sgSave(); redraw(); }, 'set-save': () => setSave(el.dataset.key), 'sum-days': () => { sumDays = +el.dataset.v; route(); }, flag: () => flagToggle(el), 'param-save': () => paramSave(el.dataset.key),
     }[act];
     if (go) go();
   });
   document.addEventListener('change', (ev) => {
     if (ev.target.matches('[data-act=cost-fn]')) { cost.fn = ev.target.value; route(); }
-    if (ev.target.matches('[data-act=ai-fn]')) { aip.fn = ev.target.value; aip.list.page = 0; sgSave(); route(); }
-    if (ev.target.matches('[data-act=ai-sort]')) { aip.list.sort = ev.target.value; aip.list.page = 0; sgSave(); route(); }
-    if (ev.target.matches('[data-act=sg-day]')) { prefOf(ev.target.dataset.c || 'series').day = ev.target.value; sgSave(); route(); }
-    if (ev.target.matches('[data-act=sg-dow]')) { prefOf(ev.target.dataset.c || 'hour').dow = ev.target.value; sgSave(); route(); }
+    if (ev.target.matches('[data-act=ai-fn]')) { aip.fn = ev.target.value; sgSave(); route(); }
+    if (ev.target.matches('[data-act=sg-day]')) { prefOf(ev.target.dataset.c || 'series').day = ev.target.value; sgSave(); redraw(); }
+    if (ev.target.matches('[data-act=sg-dow]')) { prefOf(ev.target.dataset.c || 'hour').dow = ev.target.value; sgSave(); redraw(); }
     if (ev.target.name === 'audience') {
       const push = $('#sendpush'); if (push) { push.disabled = ev.target.value !== 'all'; if (push.disabled) push.checked = false; }
     }
@@ -1344,11 +1704,23 @@
     if (ev.target.id === 'pl-slider') { stopPlay(); setPlayBtn(); const f = Number(ev.target.value); play.u = Math.sqrt(f / Math.max(1, play.days.length - 1)); renderPlay(f); }
   });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && ev.target.id === 'aiq') { const b = $('[data-act=ai-usearch]') || $('[data-act=ai-lsearch]'); if (b) b.click(); }
-    if (ev.key === 'Enter' && ev.target.id === 'uq') { userQuery = ev.target.value.trim(); route(); }
     if (ev.key === 'Enter' && ev.target.id === 'mfacode') { const b = $('[data-act=mfa-verify]'); if (b) b.click(); }
     if (ev.key === 'Escape') closeModal();
   });
+
+  // ------------------------------------------------------------------ what the other files of the console use
+  window.AdminList.init(sb);
+  window.AdminApp = {
+    sb, rpc, $, $$, esc, num, rp, usd, when, mask, who, chip, tierChip, ctl, seg, chart, toast, fail, openModal, closeModal, route,
+    isUnmasked: () => unmask, setUnmask: (v) => { unmask = v; },
+    // run once the page is in the document
+    after,
+    // route() that keeps the scroll position
+    redraw,
+    tierModal, bizModal,
+    // the sign-up charts (per day or hour, weekday, hour, the growing line to share), without their own title
+    signupsSection: async () => (await pgPendaftar()).replace(/^<h1>[\s\S]*?<\/p>/, ''),
+  };
 
   applyTheme(getTheme());
   boot();

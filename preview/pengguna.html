@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Artosku Admin · Pengguna (pratinjau)</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/app.css">
+<style>
+/* hanya yang belum ada di css/app.css: halaman lebar, grafik gabungan, batang sebaran, nomor halaman, panel detail */
+.main{max-width:none}
+.demo{display:block}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.mb{margin-bottom:14px}
+.top{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+.kpis{grid-template-columns:repeat(4,1fr)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:6px;align-items:center}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.mix{width:100%;height:auto;display:block}
+.mix text{font-size:11px;fill:var(--muted)}
+.dist{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.hb{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:baseline;margin:0 0 9px;font-size:12px;border:0;background:none;padding:0;width:100%;text-align:left;cursor:pointer;color:var(--ink)}
+.hb .t{font-weight:700}
+.hb .tr{grid-column:1/-1;grid-row:2;display:block;height:8px;border-radius:6px;background:var(--line);overflow:hidden}
+.hb .tr u{display:block;height:100%;background:var(--barnow);border-radius:6px}
+.hb .n{grid-column:2;grid-row:1;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hb.on .t{color:var(--green)}
+.ret td,.ret th{padding:6px 5px}
+.heat{display:inline-block;min-width:46px;text-align:center;border-radius:8px;padding:3px 6px;font-weight:800;font-size:12px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.filters input{flex:1 1 240px;min-width:0}
+.filters select{padding:9px 10px;font-size:13px}
+.list th{cursor:pointer;white-space:nowrap;user-select:none}
+.list th.s{color:var(--green)}
+.list td{padding:8px 8px;font-size:13px}
+.list td .hint{color:var(--muted);font-size:11.5px;display:block;white-space:nowrap;margin:0;line-height:1.45}
+.acc{max-width:250px}
+.acc b,.acc .hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.nw{white-space:nowrap}
+.wide{display:none}
+@media(min-width:1700px){.wide{display:table-cell}.acc{max-width:270px}}
+.unk{color:var(--muted)}
+.pager{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.pager .sp{flex:1}
+.pager button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 11px;font-weight:700;font-size:12px;cursor:pointer}
+.pager button.on{background:var(--green);color:#fff;border-color:var(--green)}
+.pager button:disabled{opacity:.45;cursor:default}
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:25;display:none}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:100vw;background:var(--bg);z-index:26;overflow-y:auto;padding:18px;box-shadow:-8px 0 30px rgba(0,0,0,.18);display:none}
+.open .shade,.open .drawer{display:block}
+.drawer .card{margin-bottom:12px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;font-size:13px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font-weight:600;word-break:break-word}
+.mini{display:flex;align-items:flex-end;gap:2px;height:64px}
+.mini i{flex:1;background:var(--bar);border-radius:3px 3px 0 0;min-height:2px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:1250px){.top{grid-template-columns:1fr}.dist{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.kpis,.dist{grid-template-columns:1fr 1fr}.dist{grid-template-columns:1fr}}
+</style>
+<script>try { var t = new URLSearchParams(location.search).get('tema') || localStorage.getItem('admin-theme') || 'light'; document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">Artosku Admin<small>pratinjau · data contoh</small></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="me">admin@contoh.test<br><a href="#">Keluar</a></div>
+  </aside>
+  <div>
+    <main class="main" id="main"></main>
+  </div>
+</div>
+<div class="shade" id="shade"></div>
+<aside class="drawer" id="drawer" aria-label="Detail akun"></aside>
+<div class="toast" id="toast" style="display:none"></div>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const num = (n) => Number(n || 0).toLocaleString('id-ID');
+  const rp = (n) => 'Rp' + num(Math.round(n));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const chip = (c, t) => `<span class="chip ${c}">${esc(t)}</span>`;
+  const NOW = new Date('2026-12-05T12:00:00+07:00');
+  const ago = (d) => new Date(NOW - d * 86400e3);
+  const date = (d) => d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
+  const short = (d) => d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' });
+  const daysText = (n) => (n === 0 ? 'hari ini' : n === 1 ? 'kemarin' : num(n) + ' hari lalu');
+
+  // ---- data contoh yang selalu sama
+  let seed = 20261205;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const first = ['Ayu', 'Budi', 'Citra', 'Dimas', 'Eka', 'Fajar', 'Gita', 'Hadi', 'Intan', 'Joko', 'Kartika', 'Lukman', 'Maya', 'Nanda', 'Oki', 'Putri', 'Rizky', 'Sari', 'Teguh', 'Umi', 'Vina', 'Wahyu', 'Yoga', 'Zahra'];
+  const last = ['Pratama', 'Lestari', 'Santoso', 'Wijaya', 'Nugroho', 'Hidayat', 'Rahmawati', 'Saputra', 'Anggraini', 'Kusuma', 'Setiawan', 'Maharani', 'Firmansyah', 'Puspita', ''];
+  const TOTAL = 2347;
+  const users = [];
+  for (let i = 0; i < TOTAL; i++) {
+    const f = first[int(0, first.length - 1)], l = last[int(0, last.length - 1)];
+    const age = Math.floor(Math.pow(rnd(), 1.7) * 300);
+    const modern = i < 243; // 243 akun punya baris di user_devices (2.0.0 ke atas)
+    const online = modern && i < 89;
+    const r = rnd();
+    let idle = modern ? Math.floor(Math.pow(rnd(), 3) * 9) : r < 0.08 ? null : r < 0.22 ? int(0, 3) : r < 0.45 ? int(4, 14) : r < 0.66 ? int(15, 30) : int(31, 200);
+    if (idle !== null) idle = Math.min(idle, age);
+    const tier = i % 157 === 5 ? 'max' : i % 181 === 2 ? 'pro' : 'free';
+    const source = tier === 'free' ? '' : tier === 'max' && i < 200 ? 'Hadiah' : tier === 'pro' && i % 5 === 0 ? 'Pro Bisnis lama' : 'Play';
+    const usesAi = idle !== null && idle <= 30 && rnd() < (modern ? 0.7 : 0.45);
+    const ai30 = usesAi ? int(1, tier === 'free' ? 40 : 260) : 0;
+    const claude = i === 2 || i === 11 || i === 40;
+    const lastNote = online ? Math.min(age, idle + int(0, 4)) : null;
+    const version = modern ? (i % 7 < 4 ? '2.0.2' : i % 7 < 6 ? '2.0.0' : '2.0.1') : null;
+    users.push({
+      id: i, name: (f + ' ' + l).trim(), email: (f + (l ? '.' + l : '') + int(1, 99)).toLowerCase() + '@contoh.test', age, created: ago(age),
+      idle, status: idle === null ? 'never' : idle <= 3 ? 'active' : idle <= 14 ? 'rare' : idle <= 30 ? 'sleep' : 'gone',
+      tier, source, expires: source === 'Play' || source === 'Pro Bisnis lama' ? ago(-int(3, 340)) : null, renews: source === 'Play' && rnd() < 0.75,
+      mode: modern ? (online ? 'online' : 'offline') : 'old', since: online ? ago(int(1, Math.min(6, Math.max(1, age)))) : null, version, devices: modern ? (i % 13 === 0 ? 2 : 1) : 0,
+      opened: modern ? idle : null, login: idle === null ? age : Math.min(age, idle + int(0, 40)),
+      lastNote, records: online ? int(12, 900) : null, streak: null,
+      aiLast: usesAi ? Math.min(age, idle + int(0, 5)) : null, ai30, ai7: usesAi ? int(0, Math.ceil(ai30 / 2)) : 0, aiCost: ai30 * (18 + rnd() * 22), quota: usesAi ? int(0, tier === 'free' ? 5 : 30) : 0, quotaMax: tier === 'max' ? 100 : tier === 'pro' ? 50 : 5,
+      claude, claudeLast: claude ? int(0, 2) : null, claude30: claude ? int(4, 61) : 0,
+      biz: online ? i % 9 === 0 : null, shared: modern && i % 11 === 0 ? int(1, 3) : 0,
+    });
+  }
+
+  const STATUS = { active: ['gr', 'Aktif', '3 hari terakhir'], rare: ['bl', 'Mulai jarang', '4 sampai 14 hari'], sleep: ['am', 'Tidur', '15 sampai 30 hari'], gone: ['red', 'Hilang', 'lebih dari 30 hari'], never: ['mu', 'Belum pernah pakai', 'tidak ada jejak'] };
+  const MODE = { online: 'Online', offline: 'Offline', old: 'Versi lama' };
+  const tierChip = (t) => (t === 'max' ? chip('bl', 'Max') : t === 'pro' ? chip('gr', 'Pro') : chip('mu', 'Free'));
+  const unknown = (why) => `<span class="unk" title="${esc(why)}">tidak diketahui</span>`;
+  const noNote = (u) => u.lastNote !== null ? (u.lastNote === 0 ? '<b>0</b> hari' : `<b class="${u.lastNote > 14 ? 'down' : ''}">${num(u.lastNote)}</b> hari`) : unknown(u.mode === 'offline' ? 'Offline: catatan hanya ada di HP. Terisi sesudah app 2.0.3.' : 'Versi lama: server tidak menerima tanggal mencatat.');
+
+  const state = { q: '', status: '', tier: '', mode: '', version: '', ai: '', claude: '', sort: 'idle', desc: false, page: 0, range: 90 };
+  const COLS = [
+    ['name', 'Akun', ''], ['status', 'Status', ''], ['tier', 'Tier', ''], ['mode', 'Mode', ''], ['opened', 'Terakhir buka', ''], ['lastNote', 'Tidak nyatat', 'n'], ['ai30', 'AI 7 / 30 hari', 'n'], ['claude30', 'Claude 30 hari', 'n'],
+    ['lastNoteDate', 'Terakhir mencatat', 'wide'], ['login', 'Login terakhir', 'wide'], ['aiCost', 'Biaya AI 30 hari', 'n wide'], ['quota', 'Kuota hari ini', 'n wide'], ['streak', 'Streak', 'n wide'],
+  ];
+  const key = {
+    name: (u) => u.name.toLowerCase(), status: (u) => ['active', 'rare', 'sleep', 'gone', 'never'].indexOf(u.status), tier: (u) => ['free', 'pro', 'max'].indexOf(u.tier), mode: (u) => ['online', 'offline', 'old'].indexOf(u.mode),
+    opened: (u) => u.opened, lastNote: (u) => u.lastNote, lastNoteDate: (u) => u.lastNote, login: (u) => u.login, ai30: (u) => u.ai30, claude30: (u) => u.claude30, aiCost: (u) => u.aiCost, quota: (u) => u.quota, streak: (u) => u.streak, idle: (u) => u.idle, created: (u) => u.age,
+  };
+  function filtered() {
+    const q = state.q.trim().toLowerCase();
+    const rows = users.filter((u) => (!q || u.email.includes(q) || u.name.toLowerCase().includes(q)) && (!state.status || u.status === state.status) && (!state.tier || u.tier === state.tier) && (!state.mode || u.mode === state.mode) && (!state.version || u.version === state.version) && (!state.ai || (u.ai30 > 0) === (state.ai === 'ya')) && (!state.claude || u.claude === (state.claude === 'ya')));
+    const k = key[state.sort];
+    // yang tidak diketahui selalu di bawah, ke arah mana pun diurutkan
+    return rows.sort((a, b) => { const x = k(a), y = k(b); if (x === y) return a.id - b.id; if (x === null) return 1; if (y === null) return -1; return (x < y ? -1 : 1) * (state.desc ? -1 : 1); });
+  }
+
+  // ---- grafik atas
+  function series(days) {
+    let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const out = [];
+    for (let i = 364; i >= 0; i--) {
+      const t = (364 - i) / 364, wk = [0.86, 1, 1.03, 1.01, 1, 0.94, 0.82][ago(i).getDay()];
+      const dau = Math.max(3, Math.round((18 + 520 * Math.pow(t, 2.6)) * wk * (0.9 + r() * 0.2)));
+      const reg = Math.max(0, Math.round((2 + 20 * Math.pow(t, 2.2) + (i < 12 && i > 6 ? 38 : 0)) * (0.6 + r() * 0.8)));
+      out.push({ d: ago(i), dau, reg });
+    }
+    out.forEach((p, i) => { const w = out.slice(Math.max(0, i - 6), i + 1); p.avg = w.reduce((a, x) => a + x.dau, 0) / w.length; });
+    return out.slice(-days);
+  }
+  function mixChart(days) {
+    const s = series(days), W = 900, H = 230, L = 36, R = 36, T = 8, B = 22;
+    const maxA = Math.ceil(Math.max(...s.map((p) => p.dau)) / 100) * 100, maxR = Math.ceil(Math.max(...s.map((p) => p.reg)) / 20) * 20;
+    const x = (i) => L + ((i + 0.5) / s.length) * (W - L - R), y = (v, m) => T + (1 - v / m) * (H - T - B);
+    const line = (f, m) => s.map((p, i) => `${x(i).toFixed(1)},${y(f(p), m).toFixed(1)}`).join(' ');
+    const grid = [0, 0.5, 1].map((g) => `<line x1="${L}" x2="${W - R}" y1="${y(g * maxA, maxA)}" y2="${y(g * maxA, maxA)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(g * maxA, maxA) + 4}" text-anchor="end">${num(g * maxA)}</text><text x="${W - R + 6}" y="${y(g * maxA, maxA) + 4}">${num(g * maxR)}</text>`).join('');
+    const every = Math.ceil(s.length / 8);
+    const axis = s.map((p, i) => ((s.length - 1 - i) % every === 0 ? `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${esc(short(p.d))}</text>` : '')).join('');
+    const bw = Math.max(1, ((W - L - R) / s.length) * 0.6);
+    const bars = s.map((p, i) => `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${y(p.dau, maxA).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - y(p.dau, maxA)).toFixed(1)}" fill="var(--bar)" rx="1.5"><title>${esc(date(p.d))}: ${num(p.dau)} aktif (perkiraan), rata-rata 7 hari ${num(Math.round(p.avg))}, ${num(p.reg)} pendaftar</title></rect>`).join('');
+    return `<svg class="mix" viewBox="0 0 ${W} ${H}">${grid}${bars}<polyline points="${line((p) => p.avg, maxA)}" fill="none" stroke="var(--green)" stroke-width="2.5" vector-effect="non-scaling-stroke"/><polyline points="${line((p) => p.reg, maxR)}" fill="none" stroke="var(--blue)" stroke-width="2" vector-effect="non-scaling-stroke"/>${axis}</svg>`;
+  }
+  const count = (f) => users.filter(f).length;
+  function dist(title, hint, field, entries) {
+    const rows = entries.map(([v, t, tip]) => { const n = field === null ? 0 : count((u) => u[field] === (v === 'null' ? null : v)); return `<button class="hb ${state[field] === v ? 'on' : ''}" data-f="${field}" data-v="${v}" title="${esc(tip || t)}"><span class="t">${esc(t)}</span><span class="tr"><u style="width:${Math.max(n ? 1.5 : 0, (n / TOTAL) * 100)}%"></u></span><span class="n">${num(n)} · ${((n / TOTAL) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%</span></button>`; }).join('');
+    return `<div class="card"><h3>${title}</h3><p class="hint">${hint}</p>${rows}</div>`;
+  }
+  const delta = (v, unit) => `<div class="d ${v < 0 ? 'down' : 'up'}">${v < 0 ? '▼' : '▲'} ${Math.abs(v).toLocaleString('id-ID')}% ${unit}</div>`;
+  const heat = (p) => (p === null ? '<span class="unk">belum</span>' : `<span class="heat" style="background:color-mix(in srgb,var(--barnow) ${Math.round(p * 1.1)}%,var(--card));color:${p > 50 ? '#fff' : 'var(--ink)'}">${p}%</span>`);
+
+  function top() {
+    const a7 = count((u) => u.idle !== null && u.idle <= 6), a30 = count((u) => u.idle !== null && u.idle <= 29);
+    const reg = series(state.range).reduce((a, p) => a + p.reg, 0);
+    const seg = [30, 90, 365].map((d) => `<button data-range="${d}" class="${state.range === d ? 'on' : ''}">${d} hari</button>`).join('');
+    const ret = [['2-8 Nov', 118, 46, 34, 22], ['9-15 Nov', 141, 49, 36, null], ['16-22 Nov', 163, 52, null, null], ['23-29 Nov', 207, 44, null, null]];
+    return `<div class="head"><div><h1>Pengguna</h1><p class="sub">Satu baris per akun. Hari dihitung WIB. Gabungan halaman Pendaftar dan Pengguna.</p></div><div class="seg">${seg}</div></div>
+      <div class="grid kpis mb">
+        <div class="card kpi"><div class="v">${num(TOTAL)}</div><div class="l">Total akun</div>${delta(9.4, 'dari periode sebelumnya')}</div>
+        <div class="card kpi"><div class="v">${num(a7)}</div><div class="l">Aktif 7 hari</div>${delta(6.1, 'dari 7 hari sebelumnya')}</div>
+        <div class="card kpi"><div class="v">${num(a30)}</div><div class="l">Aktif 30 hari</div>${delta(-3.2, 'dari 30 hari sebelumnya')}</div>
+        <div class="card kpi"><div class="v">${num(reg)}</div><div class="l">Pendaftar ${state.range} hari</div>${delta(18.5, 'dari periode sebelumnya')}</div>
+      </div>
+      <div class="top mb">
+        <div class="card"><h3>Pengguna aktif per hari ${chip('am', 'perkiraan')}</h3>
+          <div class="legend"><span><i style="background:var(--bar)"></i>Aktif per hari</span><span><i style="background:var(--green)"></i>Rata-rata 7 hari</span><span><i style="background:var(--blue)"></i>Pendaftar baru (skala kanan)</span></div>
+          ${mixChart(state.range)}
+          <p class="hint" style="margin:8px 0 0">Perkiraan dari panggilan AI, catatan online, dan login. Angka nyata mulai terkumpul sesudah app 2.0.3 mengirim ping harian.</p></div>
+        <div class="card"><h3>Retensi</h3><p class="hint">Dari yang daftar minggu itu, berapa persen masih aktif di minggu ke-1, 2, 4</p>
+          <div class="tablewrap"><table class="ret"><tr><th>Daftar</th><th class="n">Akun</th><th class="n">Mg 1</th><th class="n">Mg 2</th><th class="n">Mg 4</th></tr>${ret.map((r) => `<tr><td class="nw">${r[0]}</td><td class="n">${num(r[1])}</td><td class="n">${heat(r[2])}</td><td class="n">${heat(r[3])}</td><td class="n">${heat(r[4])}</td></tr>`).join('')}</table></div></div>
+      </div>
+      <div class="dist mb">
+        ${dist('Status', 'Dari aktivitas terakhir. Klik untuk menyaring.', 'status', Object.entries(STATUS).map(([v, s]) => [v, s[1], s[1] + ': ' + s[2]]))}
+        ${dist('Tier', 'Termasuk hadiah dan Pro lama', 'tier', [['free', 'Free'], ['pro', 'Pro'], ['max', 'Max']])}
+        ${dist('Mode', 'Versi lama: belum pernah kirim data perangkat', 'mode', [['online', 'Online'], ['offline', 'Offline'], ['old', 'Versi lama']])}
+        ${dist('Versi app', 'Versi perangkat yang terakhir dipakai', 'version', [['2.0.2', '2.0.2'], ['2.0.1', '2.0.1'], ['2.0.0', '2.0.0'], ['null', 'Sebelum 2.0']])}
+      </div>`;
+  }
+
+  function cells(u) {
+    const s = STATUS[u.status];
+    return {
+      name: `<td class="acc" title="${esc(u.name + ' · ' + u.email)}"><b>${esc(u.name)}</b><span class="hint">${esc(u.email)}</span><span class="hint">daftar ${date(u.created)} · ${num(u.age)} hari</span></td>`,
+      status: `<td class="nw" title="${esc(s[2])}">${chip(s[0], s[1])}</td>`,
+      tier: `<td class="nw">${tierChip(u.tier)}${u.source ? `<span class="hint">${esc(u.source)}${u.expires ? ' · s.d. ' + date(u.expires) : ''}</span>` : ''}${u.source === 'Play' ? `<span class="hint">${u.renews ? 'perpanjang otomatis' : 'tidak diperpanjang'}</span>` : ''}</td>`,
+      mode: `<td class="nw">${u.mode === 'online' ? chip('gr', 'Online') : u.mode === 'offline' ? chip('mu', 'Offline') : chip('am', 'Versi lama')}${u.version ? `<span class="hint">${u.version} · ${u.devices} perangkat</span>` : ''}${u.since ? `<span class="hint">sejak ${short(u.since)}</span>` : ''}</td>`,
+      opened: `<td class="nw">${u.opened !== null ? daysText(u.opened) : `<span class="unk" title="Versi lama tidak mengirim kapan app dibuka. Status memakai AI dan login.">tidak diketahui</span>`}</td>`,
+      lastNote: `<td class="n">${noNote(u)}</td>`,
+      ai30: `<td class="n">${u.ai30 ? `<b>${num(u.ai7)}</b> / ${num(u.ai30)}<span class="hint">${daysText(u.aiLast)}</span>` : '<span class="unk">tidak pakai</span>'}</td>`,
+      claude30: `<td class="n">${u.claude ? `<b>${num(u.claude30)}</b> aksi<span class="hint">${daysText(u.claudeLast)}</span>` : '<span class="unk">tidak</span>'}</td>`,
+      lastNoteDate: `<td class="wide nw">${u.lastNote !== null ? date(ago(u.lastNote)) + `<span class="hint">${num(u.records)} catatan</span>` : unknown('Hanya diketahui untuk akun online (dan offline sesudah 2.0.3).')}</td>`,
+      login: `<td class="wide nw">${daysText(u.login)}</td>`,
+      aiCost: `<td class="n wide">${u.ai30 ? rp(u.aiCost) : '<span class="unk">Rp0</span>'}</td>`,
+      quota: `<td class="n wide">${num(u.quota)} / ${num(u.quotaMax)}</td>`,
+      streak: `<td class="n wide">${unknown('Streak hanya ada di HP. Terisi sesudah app 2.0.3 mengirim ping.')}</td>`,
+    };
+  }
+  function list() {
+    const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / 50));
+    state.page = Math.min(state.page, pages - 1);
+    const shown = rows.slice(state.page * 50, state.page * 50 + 50);
+    const sel = (f, label, opts) => `<select data-s="${f}" aria-label="${label}"><option value="">${label}: semua</option>${opts.map(([v, t]) => `<option value="${v}" ${state[f] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const head = COLS.map(([k, t, c]) => `<th class="${c} ${state.sort === k ? 's' : ''}" data-sort="${k}" title="Urutkan menurut ${esc(t)}">${t}${state.sort === k ? (state.desc ? ' ▼' : ' ▲') : ''}</th>`).join('');
+    const body = shown.map((u) => { const c = cells(u); return `<tr class="clickrow" data-u="${u.id}">${COLS.map((col) => c[col[0]]).join('')}</tr>`; }).join('');
+    const near = new Set([0, pages - 1, state.page - 1, state.page, state.page + 1]);
+    let nums = '', gap = false;
+    for (let p = 0; p < pages; p++) { if (near.has(p)) { nums += `<button data-page="${p}" class="${p === state.page ? 'on' : ''}">${p + 1}</button>`; gap = false; } else if (!gap) { nums += '<span class="unk">…</span>'; gap = true; } }
+    return `<div class="card"><h3>Daftar akun</h3>
+      <div class="filters"><input id="q" placeholder="cari email atau nama" value="${esc(state.q)}">
+        ${sel('status', 'Status', Object.entries(STATUS).map(([v, s]) => [v, s[1]]))}${sel('tier', 'Tier', [['free', 'Free'], ['pro', 'Pro'], ['max', 'Max']])}${sel('mode', 'Mode', Object.entries(MODE))}${sel('version', 'Versi', [['2.0.2', '2.0.2'], ['2.0.1', '2.0.1'], ['2.0.0', '2.0.0']])}${sel('ai', 'Pakai AI', [['ya', 'Ya'], ['tidak', 'Tidak']])}${sel('claude', 'Pakai Claude', [['ya', 'Ya'], ['tidak', 'Tidak']])}
+        <button class="btn sm sec" data-reset="1">Reset</button><button class="btn sm sec">Tampilkan email</button><button class="btn sm sec">Unduh CSV</button></div>
+      <div class="tablewrap"><table class="list"><tr>${head}</tr>${body || `<tr><td colspan="${COLS.length}" class="unk">Tidak ada akun yang cocok.</td></tr>`}</table></div>
+      <div class="pager"><span class="unk">${num(rows.length)} akun · halaman ${num(state.page + 1)} dari ${num(pages)} · 50 per halaman · diurutkan ${state.sort === 'idle' ? 'terakhir aktif' : 'menurut kolom bertanda'}</span><span class="sp"></span>
+        <button data-page="${state.page - 1}" ${state.page <= 0 ? 'disabled' : ''}>Sebelumnya</button>${nums}<button data-page="${state.page + 1}" ${state.page + 1 >= pages ? 'disabled' : ''}>Berikutnya</button></div></div>`;
+  }
+
+  function detail(u) {
+    const s = STATUS[u.status];
+    let t = u.id * 31 + 5; const r = () => (t = (t * 16807) % 2147483647) / 2147483647;
+    const days = Array.from({ length: 30 }, (_, i) => { const d = 29 - i; return u.idle === null || d < u.idle ? 0 : Math.floor(r() * (u.ai30 ? 9 : 5)); });
+    const kv = (rows) => `<dl class="kv">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+    const card = (title, inner) => `<div class="card"><h3 style="margin-bottom:8px">${title}</h3>${inner}</div>`;
+    return `<div class="head mb"><div><h1 style="font-size:19px">${esc(u.name)}</h1><p class="sub" style="margin:0">${esc(u.email)}</p><p style="margin:8px 0 0">${chip(s[0], s[1])} ${tierChip(u.tier)} ${chip('mu', MODE[u.mode])}</p></div><button class="btn sm sec" data-close="1">Tutup</button></div>
+      ${card('Aktivitas 30 hari ' + chip('am', 'perkiraan'), `<div class="mini">${days.map((v, i) => `<i style="height:${(v / 9) * 100}%" title="${short(ago(29 - i))}: ${v} kejadian"></i>`).join('')}</div><div class="axis"><span style="text-align:left">${short(ago(29))}</span><span style="text-align:right">${short(ago(0))}</span></div>`)}
+      ${card('Akun', kv([['Daftar', date(u.created) + ' (' + num(u.age) + ' hari)'], ['Login terakhir', daysText(u.login)], ['Terakhir buka app', u.opened !== null ? daysText(u.opened) : unknown('Versi lama')], ['Terakhir mencatat', u.lastNote !== null ? date(ago(u.lastNote)) : unknown('Offline atau versi lama')], ['Hari tidak nyatat', noNote(u)], ['Jumlah catatan', u.records !== null ? num(u.records) : unknown('Hanya akun online')], ['Streak', unknown('Terisi sesudah app 2.0.3')]]))}
+      ${card('Paket', kv([['Tier', tierChip(u.tier)], ['Sumber', u.source || 'tidak ada'], ['Habis', u.expires ? date(u.expires) : 'tidak ada tanggal'], ['Perpanjang otomatis', u.source === 'Play' ? (u.renews ? 'Ya' : 'Tidak') : 'tidak berlaku'], ['Promo AI', u.id % 17 === 0 ? '+20 sampai ' + short(ago(-12)) : 'tidak ada']]))}
+      ${card('Perangkat dan mode', kv([['Mode', MODE[u.mode] + (u.since ? ' sejak ' + date(u.since) : '')], ['Versi app', u.version || 'sebelum 2.0'], ['Perangkat', u.devices ? num(u.devices) : unknown('Versi lama')]]))}
+      ${card('AI, Claude, dan fitur', kv([['AI terakhir', u.aiLast !== null ? daysText(u.aiLast) : 'tidak pernah 30 hari ini'], ['AI 7 / 30 hari', num(u.ai7) + ' / ' + num(u.ai30) + ' panggilan'], ['Biaya AI 30 hari', rp(u.aiCost)], ['Kuota hari ini', num(u.quota) + ' dari ' + num(u.quotaMax)], ['Claude', u.claude ? 'Tersambung, terakhir ' + daysText(u.claudeLast) + ', ' + num(u.claude30) + ' aksi 30 hari' : 'Tidak tersambung'], ['Mode Bisnis', u.biz === null ? unknown('Hanya akun online') : u.biz ? 'Punya bisnis · akses ' + (u.tier === 'max' ? 'terbuka (Max)' : 'tertutup') : 'Belum punya bisnis'], ['Wallet bersama', num(u.shared)]]))}
+      ${card('Aksi untuk akun ini', `<div class="acts"><button class="btn sm" data-act="Atur tier" ${u.source === 'Play' ? 'disabled title="Paket dari Google Play tidak bisa diubah di sini" style="opacity:.45"' : ''}>Atur tier</button><button class="btn sm sec" data-act="Beri promo AI">Beri promo AI</button><button class="btn sm sec" data-act="Reset kuota hari ini">Reset kuota hari ini</button><button class="btn sm sec" data-act="Pengecualian Mode Bisnis">Pengecualian Mode Bisnis</button><button class="btn sm sec" data-act="Akses Claude">Akses Claude</button><button class="btn sm sec" data-act="Analisis AI">Analisis AI</button></div>`)}`;
+  }
+
+  function render() { $('#main').innerHTML = top() + list(); }
+  function open(id) { $('#drawer').innerHTML = detail(users[id]); document.body.classList.add('open'); $('#drawer').scrollTop = 0; }
+  $('#nav').innerHTML = [['📊', 'Ringkasan'], ['👤', 'Pengguna'], ['📢', 'Pengumuman'], ['💸', 'Biaya AI'], ['🧾', 'Pemakaian AI'], ['🧠', 'Analisis AI'], ['💰', 'Keuangan'], ['⭐', 'Langganan'], ['⏱️', 'Kuota AI'], ['🎁', 'Promo'], ['🤖', 'Akses Claude'], ['🛡️', 'Pengaman sinkron'], ['🚀', 'Rilis & pengaturan']].map(([i, t]) => `<a href="#" class="${t === 'Pengguna' ? 'on' : ''}"><span class="i">${i}</span>${t}</a>`).join('');
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-range],[data-f],[data-sort],[data-page],[data-reset],[data-u],[data-close],[data-act],#shade');
+    if (!el) return;
+    const d = el.dataset;
+    if (el.id === 'shade' || d.close) return document.body.classList.remove('open');
+    if (d.act) { $('#toast').textContent = d.act + ': pratinjau, belum tersambung.'; $('#toast').style.display = ''; return setTimeout(() => ($('#toast').style.display = 'none'), 2000); }
+    if (d.u !== undefined) return open(+d.u);
+    if (d.range) state.range = +d.range;
+    else if (d.f) { state[d.f] = state[d.f] === d.v || d.v === 'null' ? '' : d.v; state.page = 0; }
+    else if (d.sort) { state.desc = state.sort === d.sort ? !state.desc : false; state.sort = d.sort; state.page = 0; }
+    else if (d.page !== undefined) state.page = +d.page;
+    else if (d.reset) Object.assign(state, { q: '', status: '', tier: '', mode: '', version: '', ai: '', claude: '', sort: 'idle', desc: false, page: 0 });
+    render();
+  });
+  document.addEventListener('change', (e) => { if (e.target.dataset.s) { state[e.target.dataset.s] = e.target.value; state.page = 0; render(); } if (e.target.id === 'q') { state.q = e.target.value; state.page = 0; render(); } });
+  render();
+  const asked = new URLSearchParams(location.search).get('akun');
+  if (asked !== null) open(+asked);
+})();
+</script>
+</body>
+</html>
