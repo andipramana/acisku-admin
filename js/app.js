@@ -127,6 +127,7 @@
     ['pemakaian', '🧾', 'Pemakaian AI', pgPemakaian],
     ['analisis', '🧠', 'Analisis AI', pgAnalisis],
     ['keuangan', '💰', 'Keuangan', pgKeuangan],
+    ['pendapatan', '📈', 'Pendapatan', pgPendapatan],
     ['langganan', '⭐', 'Langganan', pgLangganan],
     ['kuota', '⏱️', 'Kuota AI', pgKuota],
     ['promo', '🎁', 'Promo', pgPromo],
@@ -1241,6 +1242,41 @@
       </div>
       ${listCard('Riwayat pengambilan', '', wdList, 'margin-top:14px')}
       ${listCard('Riwayat modal AI', '', tpList, 'margin-top:14px')}`;
+  }
+  // ------------------------------------------------------------------ Pendapatan per bulan (perkiraan)
+  const monthName = (ym) => new Date(ym + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const monthShort = (ym) => new Date(ym + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'short' });
+  async function pgPendapatan() {
+    const d = await rpc('admin_revenue');
+    const months = d.months || [];
+    const subs = d.subs || {};
+    const fee = Number(d.fee_percent);
+    const cur = months[months.length - 1] || { gross: 0, net: 0, pro: 0, max: 0, matcha: 0, payments: 0 };
+    const total = months.reduce((a, m) => a + Number(m.gross), 0);
+    const items = months.map((m) => ({ v: Number(m.gross), lab: monthShort(m.month), aria: monthName(m.month) }));
+    const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' jt' : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : String(Math.round(n)));
+    const detail = (its, i) => {
+      const m = months[i];
+      return `<b>${esc(monthName(m.month))}</b>: kotor ${rp(m.gross)} · bersih ${rp(m.net)}<br><span class="hint">Pro ${rp(m.pro)} · Max ${rp(m.max)} · Matcha ${rp(m.matcha)} · ${num(m.payments)} pembayaran langganan</span>`;
+    };
+    const rows = months.slice().reverse().map((m) => `<tr><td>${esc(monthName(m.month))}</td><td class="n">${rp(m.pro)}</td><td class="n">${rp(m.max)}</td><td class="n">${rp(m.matcha)}</td><td class="n"><b>${rp(m.gross)}</b></td><td class="n">${rp(m.net)}</td></tr>`).join('');
+    const recorded = Number(d.recorded_payments);
+    return `<h1>Pendapatan</h1>
+      <p class="sub">Perkiraan, bukan laporan Play. Dihitung dari data langganan di Artosku, bukan dari angka resmi Google Play Console.</p>
+      <div class="grid g4" style="margin-bottom:14px">
+        <div class="card kpi"><div class="v">${rp(cur.gross)}</div><div class="l">Kotor bulan ini</div><div class="d">bersih sekitar ${rp(cur.net)}</div></div>
+        <div class="card kpi"><div class="v">${num(subs.active)}</div><div class="l">Pelanggan aktif</div><div class="d">akun dengan langganan berjalan</div></div>
+        <div class="card kpi"><div class="v">${num(subs.on_hold)}</div><div class="l">Tertahan (ON_HOLD)</div><div class="d">pembayaran gagal, belum berhenti</div></div>
+        <div class="card kpi"><div class="v">${num(subs.canceled)}</div><div class="l">Dibatalkan</div><div class="d">${num(subs.canceled_running)} masih berjalan sampai habis</div></div>
+      </div>
+      <div class="card" style="margin-bottom:14px"><h3>Pendapatan kotor per bulan (12 bulan)</h3>
+        <p class="hint">Total 12 bulan ${rp(total)}. Ketuk batang untuk rincian Pro, Max, dan Matcha.</p>
+        ${chart('revenue', items, short, detail)}</div>
+      <div class="card" style="margin-bottom:14px"><h3>Per bulan</h3><div class="tablewrap"><table>
+        <tr><th>Bulan</th><th class="n">Pro</th><th class="n">Max</th><th class="n">Matcha</th><th class="n">Kotor</th><th class="n">Bersih (perkiraan)</th></tr>${rows}</table></div></div>
+      <div class="card"><h3>Cara menghitung</h3>
+        <p class="hint" style="line-height:1.55">Setiap langganan asli (bukan uji coba) dihitung bayar di bulan dibuatnya, lalu tiap periode berikutnya sampai tanggal berakhir: bulanan tiap bulan, tahunan setahun sekali. Pembayaran pertama pelanggan bulanan baru memakai harga perkenalan. Harga Pro dan Max diambil dari pengaturan di <a href="#rilis">Rilis dan pengaturan</a>, bukan dari halaman ini. Traktir Matcha diambil dari yang kamu catat di <a href="#keuangan">Keuangan</a>. Bersih = kotor dikurangi potongan Google ${num(fee)}% (pengaturan yang sama). Belum termasuk pajak, pengembalian dana, dan perubahan harga di masa lalu. Bulan memakai kalender WIB.</p>
+        <p class="hint" style="line-height:1.55;margin-bottom:0">${recorded > 0 ? `Sejak pencatatan dimulai, ${num(recorded)} pembayaran sudah tercatat satu per satu dari Google dan dipakai menggantikan perkiraan untuk pembayaran itu.` : 'Pencatatan tiap pembayaran dari Google sudah aktif; angka di atas masih memakai perkiraan sampai ada perpanjangan yang tercatat.'}</p></div>`;
   }
   async function ledgerAdd(kind) {
     const amount = Number(String($('#la-' + kind).value).replace(/[^0-9]/g, ''));
