@@ -1259,7 +1259,13 @@
       const m = months[i];
       return `<b>${esc(monthName(m.month))}</b>: kotor ${rp(m.gross)} · bersih ${rp(m.net)}<br><span class="hint">Pro ${rp(m.pro)} · Max ${rp(m.max)} · Matcha ${rp(m.matcha)} · ${num(m.payments)} pembayaran langganan</span>`;
     };
-    const rows = months.slice().reverse().map((m) => `<tr><td>${esc(monthName(m.month))}</td><td class="n">${rp(m.pro)}</td><td class="n">${rp(m.max)}</td><td class="n">${rp(m.matcha)}</td><td class="n"><b>${rp(m.gross)}</b></td><td class="n">${rp(m.net)}</td></tr>`).join('');
+    const cols = [['pro_baru', 'Pro baru'], ['pro_perpanjangan', 'Pro perpanjangan'], ['pro_tahunan', 'Pro tahunan'],
+      ['max_baru', 'Max baru'], ['max_perpanjangan', 'Max perpanjangan'], ['max_tahunan', 'Max tahunan'],
+      ['matcha_kecil', 'Matcha kecil'], ['matcha_sedang', 'Matcha sedang'], ['matcha_besar', 'Matcha besar'], ['matcha_lain', 'Matcha lain']];
+    const used = cols.filter(([k]) => months.some((m) => m.detail && m.detail[k]));
+    const cell = (m, k) => { const x = m.detail && m.detail[k]; return x ? `<td class="n"><b>${num(x.n)}</b>${sub(rp(x.rp))}</td>` : '<td class="n"><span class="hint">-</span></td>'; };
+    const rows = months.slice().reverse().map((m) => `<tr><td>${esc(monthName(m.month))}</td>${used.map(([k]) => cell(m, k)).join('')}<td class="n"><b>${rp(m.gross)}</b></td><td class="n">${rp(m.net)}</td></tr>`).join('');
+    const head = `<tr><th>Bulan</th>${used.map(([, t]) => `<th class="n">${esc(t)}</th>`).join('')}<th class="n">Kotor</th><th class="n">Bersih (perkiraan)</th></tr>`;
     const recorded = Number(d.recorded_payments);
     return `<h1>Pendapatan</h1>
       <p class="sub">Perkiraan, bukan laporan Play. Dihitung dari data langganan di Artosku, bukan dari angka resmi Google Play Console.</p>
@@ -1272,10 +1278,10 @@
       <div class="card" style="margin-bottom:14px"><h3>Pendapatan kotor per bulan (12 bulan)</h3>
         <p class="hint">Total 12 bulan ${rp(total)}. Ketuk batang untuk rincian Pro, Max, dan Matcha.</p>
         ${chart('revenue', items, short, detail)}</div>
-      <div class="card" style="margin-bottom:14px"><h3>Per bulan</h3><div class="tablewrap"><table>
-        <tr><th>Bulan</th><th class="n">Pro</th><th class="n">Max</th><th class="n">Matcha</th><th class="n">Kotor</th><th class="n">Bersih (perkiraan)</th></tr>${rows}</table></div></div>
+      <div class="card" style="margin-bottom:14px"><h3>Per bulan: jumlah pembayaran dan totalnya</h3><p class="hint">Baru = pembayaran pertama langganan bulanan (harga perkenalan untuk pelanggan baru). Perpanjangan = bulan kedua dan seterusnya. Tahunan = satu pembayaran setahun.</p><div class="tablewrap"><table>
+        ${head}${rows}</table></div></div>
       <div class="card"><h3>Cara menghitung</h3>
-        <p class="hint" style="line-height:1.55">Setiap langganan asli (bukan uji coba) dihitung bayar di bulan dibuatnya, lalu tiap periode berikutnya sampai tanggal berakhir: bulanan tiap bulan, tahunan setahun sekali. Pembayaran pertama pelanggan bulanan baru memakai harga perkenalan. Harga Pro dan Max diambil dari pengaturan di <a href="#rilis">Rilis dan pengaturan</a>, bukan dari halaman ini. Traktir Matcha diambil dari yang kamu catat di <a href="#keuangan">Keuangan</a>. Bersih = kotor dikurangi potongan Google ${num(fee)}% (pengaturan yang sama). Belum termasuk pajak, pengembalian dana, dan perubahan harga di masa lalu. Bulan memakai kalender WIB.</p>
+        <p class="hint" style="line-height:1.55">Setiap langganan asli (bukan uji coba) dihitung bayar di tanggal dibuatnya, lalu tiap periode berikutnya (bulanan tiap bulan, tahunan setahun sekali) selama periode itu sudah lewat dan tercakup sampai tanggal berakhir. Langganan yang tertahan atau dalam masa tenggang hanya dihitung pembayaran pertamanya. Pembayaran pertama pelanggan bulanan baru memakai harga perkenalan. Harga Pro dan Max diambil dari pengaturan di <a href="#rilis">Rilis dan pengaturan</a>, bukan dari halaman ini. Traktir Matcha diambil dari yang kamu catat tangan di <a href="#keuangan">Keuangan</a>: aplikasi tidak melaporkan pembelian Matcha ke server, jadi pembelian yang belum kamu catat belum ada di sini. Bersih = kotor dikurangi potongan Google ${num(fee)}% (pengaturan yang sama). Belum termasuk pajak, pengembalian dana, dan perubahan harga di masa lalu. Bulan memakai kalender WIB.</p>
         <p class="hint" style="line-height:1.55;margin-bottom:0">${recorded > 0 ? `Sejak pencatatan dimulai, ${num(recorded)} pembayaran sudah tercatat satu per satu dari Google dan dipakai menggantikan perkiraan untuk pembayaran itu.` : 'Pencatatan tiap pembayaran dari Google sudah aktif; angka di atas masih memakai perkiraan sampai ada perpanjangan yang tercatat.'}</p></div>`;
   }
   async function ledgerAdd(kind) {
