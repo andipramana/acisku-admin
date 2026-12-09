@@ -1265,7 +1265,9 @@
     const used = cols.filter(([k]) => months.some((m) => m.detail && m.detail[k]));
     const cell = (m, k) => { const x = m.detail && m.detail[k]; return x ? `<td class="n"><b>${num(x.n)}</b>${sub(rp(x.rp))}</td>` : '<td class="n"><span class="hint">-</span></td>'; };
     const rows = months.slice().reverse().map((m) => `<tr><td>${esc(monthName(m.month))}</td>${used.map(([k]) => cell(m, k)).join('')}<td class="n"><b>${rp(m.gross)}</b></td><td class="n">${rp(m.net)}</td></tr>`).join('');
-    const head = `<tr><th>Bulan</th>${used.map(([, t]) => `<th class="n">${esc(t)}</th>`).join('')}<th class="n">Kotor</th><th class="n">Bersih (perkiraan)</th></tr>`;
+    const all = d.all_time || { gross: 0, net: 0, detail: {}, payments: 0 };
+    const totalRow = `<tr><td><b>Total</b></td>${used.map(([k]) => cell({ detail: all.detail }, k)).join('')}<td class="n"><b>${rp(all.gross)}</b></td><td class="n"><b>${rp(all.net)}</b></td></tr>`;
+    const head = `<tr><th>Bulan</th>${used.map(([, t]) => `<th class="n">${esc(t)}</th>`).join('')}<th class="n">Total kotor</th><th class="n">Total bersih</th></tr>`;
     const recorded = Number(d.recorded_payments);
     return `<h1>Pendapatan</h1>
       <p class="sub">Perkiraan, bukan laporan Play. Dihitung dari data langganan di Artosku, bukan dari angka resmi Google Play Console.</p>
@@ -1275,11 +1277,15 @@
         <div class="card kpi"><div class="v">${num(subs.on_hold)}</div><div class="l">Tertahan (ON_HOLD)</div><div class="d">pembayaran gagal, belum berhenti</div></div>
         <div class="card kpi"><div class="v">${num(subs.canceled)}</div><div class="l">Dibatalkan</div><div class="d">${num(subs.canceled_running)} masih berjalan sampai habis</div></div>
       </div>
+      <div class="grid g2" style="margin-bottom:14px">
+        <div class="card kpi"><div class="v">${rp(all.gross)}</div><div class="l">Total semua waktu (kotor)</div><div class="d">bersih sekitar ${rp(all.net)} · ${num(all.payments)} pembayaran langganan</div></div>
+        <div class="card kpi"><div class="v">${rp(cur.gross)}</div><div class="l">Total bulan ini (kotor)</div><div class="d">bersih sekitar ${rp(cur.net)} · Pro ${rp(cur.pro)} · Max ${rp(cur.max)} · Matcha ${rp(cur.matcha)}</div></div>
+      </div>
       <div class="card" style="margin-bottom:14px"><h3>Pendapatan kotor per bulan (12 bulan)</h3>
-        <p class="hint">Total 12 bulan ${rp(total)}. Ketuk batang untuk rincian Pro, Max, dan Matcha.</p>
+        <p class="hint">Total 12 bulan terakhir ${rp(total)}. Ketuk batang untuk rincian Pro, Max, dan Matcha.</p>
         ${chart('revenue', items, short, detail)}</div>
       <div class="card" style="margin-bottom:14px"><h3>Per bulan: jumlah pembayaran dan totalnya</h3><p class="hint">Baru = pembayaran pertama langganan bulanan (harga perkenalan untuk pelanggan baru). Perpanjangan = bulan kedua dan seterusnya. Tahunan = satu pembayaran setahun.</p><div class="tablewrap"><table>
-        ${head}${rows}</table></div></div>
+        ${head}${rows}${totalRow}</table></div></div>
       <div class="card"><h3>Cara menghitung</h3>
         <p class="hint" style="line-height:1.55">Setiap langganan asli (bukan uji coba) dihitung bayar di tanggal dibuatnya, lalu tiap periode berikutnya (bulanan tiap bulan, tahunan setahun sekali) selama periode itu sudah lewat dan tercakup sampai tanggal berakhir. Langganan yang tertahan atau dalam masa tenggang hanya dihitung pembayaran pertamanya. Pembayaran pertama pelanggan bulanan baru memakai harga perkenalan. Harga Pro dan Max diambil dari pengaturan di <a href="#rilis">Rilis dan pengaturan</a>, bukan dari halaman ini. Traktir Matcha diambil dari yang kamu catat tangan di <a href="#keuangan">Keuangan</a>: aplikasi tidak melaporkan pembelian Matcha ke server, jadi pembelian yang belum kamu catat belum ada di sini. Bersih = kotor dikurangi potongan Google ${num(fee)}% (pengaturan yang sama). Belum termasuk pajak, pengembalian dana, dan perubahan harga di masa lalu. Bulan memakai kalender WIB.</p>
         <p class="hint" style="line-height:1.55;margin-bottom:0">${recorded > 0 ? `Sejak pencatatan dimulai, ${num(recorded)} pembayaran sudah tercatat satu per satu dari Google dan dipakai menggantikan perkiraan untuk pembayaran itu.` : 'Pencatatan tiap pembayaran dari Google sudah aktif; angka di atas masih memakai perkiraan sampai ada perpanjangan yang tercatat.'}</p></div>`;
