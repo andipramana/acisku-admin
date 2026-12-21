@@ -9,7 +9,7 @@ Halaman statis (HTML + JS), tanpa server sendiri. Bicara langsung ke Supabase pr
 - Semua aksi lewat fungsi database `admin_*` (migrasi `0127_admin_console.sql` di repo acisku). Setiap fungsi memanggil `is_admin()`: email ada di tabel `admin_users` DAN sesi sudah lolos MFA (aal2). Halaman yang diubah di browser tetap ditolak server.
 - Yang tersimpan di repo hanya URL project dan anon key (publik, sama seperti di app). Kunci service role tidak pernah ada di sini.
 - Semua perubahan dicatat di tabel `admin_audit` (tampil di Rilis dan pengaturan).
-- Push pengumuman lewat edge function `announce-push` yang memeriksa sesi admin yang sama.
+- Push pengumuman lewat edge function `announce-push` yang memeriksa sesi admin yang sama. “Semua user” lewat topik FCM; Free, Pro, Max, dan Berbayar dikirim per HP (butuh migrasi 0322 dan fungsi yang sesuai di repo app). “Kirim tes ke saya” hanya ke HP akun admin.
 
 ## Admin
 Akun admin ada di tabel `public.admin_users`. Menambah: `insert into public.admin_users(email) values ('...')`.

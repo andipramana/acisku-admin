@@ -802,7 +802,7 @@
   }
   function annActions(a) {
     const active = a.status === 'active';
-    const canPush = active && a.send_push && !a.push_sent_at && a.audience === 'all' && !a.min_version && !a.max_version;
+    const canPush = active && a.send_push && !a.push_sent_at && !a.min_version && !a.max_version;
     return `<div class="actions">${active ? `<button class="btn sm sec" data-act="ann-update" data-id="${esc(a.id)}">Kabar</button>` : ''}${canPush ? `<button class="btn sm sec" data-act="ann-push" data-id="${esc(a.id)}">Kirim push</button>` : ''}${active ? `<button class="btn sm" data-act="ann-resolve" data-id="${esc(a.id)}">Selesai</button>` : ''}</div>`;
   }
   async function pgPengumuman() {
@@ -835,8 +835,10 @@
           <div class="field"><label>Fitur terdampak (muncul strip di layarnya)</label><div class="checks">${FEATURES.map(([k, t]) => `<label><input type="checkbox" name="feat" value="${k}">${t}</label>`).join('')}</div></div>
           <div class="field"><label>Untuk</label><select name="audience"><option value="all">Semua user</option><option value="free">Free</option><option value="pro">Pro</option><option value="max">Max</option><option value="paid">Berbayar (Pro+Max)</option></select></div>
           <div class="row2"><div class="field"><label>Versi app dari (opsional)</label><input name="min_version" placeholder="mis. 1.7.0"></div><div class="field"><label>Sampai (opsional)</label><input name="max_version" placeholder="mis. 1.8.0"></div></div>
-          <div class="checks"><label><input type="checkbox" name="show_modal" checked>Tampilkan modal</label><label><input type="checkbox" name="send_push" id="sendpush">Kirim push (hanya “Semua user” tanpa batas versi)</label></div>
-          <button class="btn" type="submit">Terbitkan</button></form></div>
+          <div class="checks"><label><input type="checkbox" name="show_modal" checked>Tampilkan modal</label><label><input type="checkbox" name="send_push" id="sendpush">Kirim push (hanya tanpa batas versi)</label></div>
+          <p class="hint" id="pushcount" hidden></p>
+          <button class="btn" type="submit">Terbitkan</button> <button class="btn sec" type="button" data-act="ann-test">Kirim tes ke saya</button>
+          <p class="hint" style="margin:8px 0 0">Tes hanya sampai ke HP akun admin ini. Pengumuman tidak terbit.</p></form></div>
         ${listCard('Daftar pengumuman', '', list, 'margin-top:14px')}`;
   }
   async function annSubmit(form) {
@@ -848,24 +850,121 @@
       features: f.getAll('feat'), audience: f.get('audience'), show_modal: !!f.get('show_modal'), send_push: !!f.get('send_push'),
       min_version: f.get('min_version').trim() || null, max_version: f.get('max_version').trim() || null,
     };
-    if (row.send_push && (row.audience !== 'all' || row.min_version || row.max_version)) return fail('Push hanya untuk “Semua user” tanpa batas versi.');
-    if (!confirm(`Terbitkan “${row.title_id}” ke ${row.audience === 'all' ? 'semua user' : row.audience}${row.send_push ? ' dan kirim push' : ''}?`)) return;
+    if (row.send_push && (row.min_version || row.max_version)) return fail('Push tidak bisa dibatasi versi. Kosongkan versi atau matikan push.');
+    let ask = `Terbitkan “${row.title_id}” untuk ${AUDIENCE[row.audience]}?`;
+    if (row.send_push) {
+      const question = await pushQuestion(row.audience);
+      if (!question) return;
+      ask = `Terbitkan “${row.title_id}”.\n\n${question}`;
+    }
+    if (!confirm(ask)) return;
     const { data, error } = await sb.from('announcements').insert(row).select().single();
     if (error) return fail(error);
-    if (row.send_push) await sendPush(data.id, true);
     toast('Pengumuman terbit.'); route();
+    if (row.send_push) await sendPush(data.id);
   }
-  async function sendPush(id, quiet) {
+
+  // ---- push: audience 'all' goes to the FCM topics, a plan goes phone by phone (the server keeps the lists)
+  const AUDIENCE = { all: 'semua user', free: 'akun Free', pro: 'akun Pro', max: 'akun Max', paid: 'akun berbayar (Pro+Max)' };
+  const PUSH_NOTE = 'Hitungan hanya HP yang sudah terdaftar. HP yang belum masuk akun atau belum mengizinkan notifikasi bisa tidak menerima.';
+  // accounts and phones of an audience; null when the server cannot say
+  async function pushAudience(audience) {
+    try { return await rpc('admin_push_audience', { p_audience: audience }); } catch (e) { fail('Hitungan penerima gagal: ' + (e.message || e)); return null; }
+  }
+  // the question before a push; '' when it must not be asked
+  async function pushQuestion(audience) {
+    const n = await pushAudience(audience);
+    if (audience === 'all') {
+      const known = n ? ` (terdaftar ${num(n.accounts)} akun, ${num(n.phones)} HP)` : '';
+      return `Kirim push ke semua user${known}?\n\nLewat topik, jadi HP tanpa akun ikut menerima. HP yang belum mengizinkan notifikasi tidak menerima.`;
+    }
+    if (!n) return '';
+    if (!Number(n.phones)) { fail(`Belum ada HP terdaftar untuk ${AUDIENCE[audience]}. Matikan “Kirim push”.`); return ''; }
+    return `Kirim ke ${num(n.accounts)} ${AUDIENCE[audience]}, ${num(n.phones)} HP?\n\n${PUSH_NOTE}`;
+  }
+  // the line under the form: how many will get it
+  let countSeq = 0;
+  async function pushCount() {
+    const box = $('#pushcount'), form = $('#annform');
+    if (!box || !form) return;
+    const seq = ++countSeq;
+    const on = form.elements.send_push.checked, audience = form.elements.audience.value;
+    box.hidden = !on;
+    if (!on) return;
+    box.textContent = 'Menghitung penerima…';
+    const n = await pushAudience(audience);
+    if (seq !== countSeq) return;
+    box.textContent = n ? `${audience === 'all' ? 'Semua user; yang terdaftar' : 'Penerima'}: ${num(n.accounts)} akun, ${num(n.phones)} HP. ${PUSH_NOTE}` : 'Jumlah penerima tidak bisa dibaca.';
+  }
+  async function callPush(body) {
     const { data: s } = await sb.auth.getSession();
     const res = await fetch(cfg.url + '/functions/v1/announce-push', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + s.session.access_token, apikey: cfg.anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ announcementId: id }),
+      body: JSON.stringify(body),
     });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) return fail('Push gagal: ' + (j.error || res.status));
-    if (!quiet) toast('Push terkirim.');
-    if (!quiet) route();
+    if (!res.ok) throw new Error(j.error || res.status);
+    return j;
+  }
+  function pushReport(title, lines) {
+    openModal(`<h3 style="margin:0 0 10px">${esc(title)}</h3>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}<div class="actions"><button class="btn" data-act="close">Tutup</button></div>`);
+  }
+  let pushing = false;
+  async function sendPush(id) {
+    if (pushing) return fail('Push masih berjalan.');
+    pushing = true;
+    try {
+      let r, before = '';
+      // the server sends a part per call: call again while something is waiting and it still moves
+      for (;;) {
+        r = await callPush({ announcementId: id });
+        if (r.done !== false || r.stalled) break;
+        const now = [r.pending, r.sent, r.failed, r.gone].join('/');
+        if (now === before) break;
+        before = now;
+        toast(`Mengirim push… ${num(r.total - r.pending)} dari ${num(r.total)} HP`);
+      }
+      if (r.results) { // audience 'all'
+        const ok = Object.values(r.results).every((v) => v >= 200 && v < 300);
+        if (!ok) throw new Error('topik ditolak (' + JSON.stringify(r.results) + ')');
+        toast('Push terkirim.');
+      } else if (r.reason === 'already_sent') {
+        toast('Push sudah pernah terkirim.');
+      } else if (!r.total) {
+        toast('Tidak ada HP penerima.', true);
+      } else {
+        const lines = [`Terkirim: ${num(r.sent)} dari ${num(r.total)} HP.`];
+        if (r.failed) lines.push(`Gagal: ${num(r.failed)}.`);
+        if (r.gone) lines.push(`Aplikasi sudah dihapus: ${num(r.gone)}.`);
+        if (r.skipped) lines.push(`Sudah keluar akun: ${num(r.skipped)}.`);
+        if (r.unknown) lines.push(`Tidak diketahui (tidak dikirim ulang): ${num(r.unknown)}.`);
+        if (r.pending) lines.push(`Belum terkirim: ${num(r.pending)}. Tekan “Kirim push” di daftar untuk melanjutkan; yang sudah menerima tidak dikirimi lagi.`);
+        pushReport(r.pending ? 'Push belum selesai' : 'Push selesai', lines);
+      }
+    } catch (e) {
+      fail('Push gagal: ' + (e.message || e) + '. Bisa diulang dari daftar; yang sudah menerima tidak dikirimi lagi.');
+    } finally {
+      pushing = false;
+    }
+    if (location.hash === '#pengumuman') route();
+  }
+  async function pushFromList(id) {
+    const { data, error } = await sb.from('announcements').select('audience').eq('id', id).single();
+    if (error) return fail(error);
+    const question = await pushQuestion(data.audience);
+    if (question && confirm(question)) await sendPush(id);
+  }
+  async function annTest() {
+    const f = new FormData($('#annform'));
+    const test = {};
+    for (const k of ['title_id', 'body_id', 'title_en', 'body_en']) test[k] = f.get(k).trim();
+    if (!test.title_id || !test.body_id) return fail('Isi judul dan isi (Indonesia) dulu.');
+    try {
+      const r = await callPush({ test });
+      if (!r.total) return fail('Akun admin ini belum punya HP terdaftar. Buka Artosku di HP dengan akun yang sama.');
+      toast(`Tes terkirim ke ${num(r.sent)} dari ${num(r.total)} HP.`, !r.sent);
+    } catch (e) { fail('Tes gagal: ' + (e.message || e)); }
   }
   async function annResolve(id) {
     if (!confirm('Tandai pengumuman ini selesai? Strip di layar fitur hilang dan user dapat kabar singkat.')) return;
@@ -1739,7 +1838,7 @@
       theme: () => applyTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]),
       'mfa-verify': () => mfaVerify(el.dataset.factor),
       'ann-resolve': () => annResolve(el.dataset.id), 'ann-update': () => annUpdateModal(el.dataset.id), 'ann-update-save': () => annUpdateSave(el.dataset.id),
-      'ann-push': () => confirm('Kirim push ke semua user?') && sendPush(el.dataset.id),
+      'ann-push': () => pushFromList(el.dataset.id), 'ann-test': annTest,
       unmask: () => { unmask = !unmask; route(); },
       tier: () => tierModal(el.dataset.email, el.dataset.type), 'tier-save': () => tierSave(el.dataset.email),
       'ot-edit': () => otEdit(el), 'ot-save': () => otSave(el.dataset.id), 'ot-del': () => otDel(el.dataset.id),
@@ -1757,9 +1856,7 @@
     if (ev.target.matches('[data-act=ai-fn]')) { aip.fn = ev.target.value; sgSave(); route(); }
     if (ev.target.matches('[data-act=sg-day]')) { prefOf(ev.target.dataset.c || 'series').day = ev.target.value; sgSave(); redraw(); }
     if (ev.target.matches('[data-act=sg-dow]')) { prefOf(ev.target.dataset.c || 'hour').dow = ev.target.value; sgSave(); redraw(); }
-    if (ev.target.name === 'audience') {
-      const push = $('#sendpush'); if (push) { push.disabled = ev.target.value !== 'all'; if (push.disabled) push.checked = false; }
-    }
+    if (ev.target.name === 'audience' || ev.target.name === 'send_push') pushCount();
   });
   document.addEventListener('submit', (ev) => { if (ev.target.id === 'annform') { ev.preventDefault(); annSubmit(ev.target); } });
   document.addEventListener('input', (ev) => {
