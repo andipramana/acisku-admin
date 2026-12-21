@@ -97,7 +97,7 @@
       el('div', { class: 'fb-a' },
         el('b', null, r.unanswered ? el('i', { class: 'fb-dot', title: 'Belum dibalas' }) : null, r.title || '(tanpa judul)'),
         el('span', null, listTime(r.last_at || r.created_at))),
-      el('div', { class: 'fb-p' }, r.last_preview || ''),
+      el('div', { class: 'fb-p' }, (r.last_author === 'admin' ? 'Tim Artosku: ' : '') + (r.last_preview || '')),
       el('div', { class: 'fb-c' },
         el('span', { class: 'fb-nm' }, `${r.name || r.email || 'Tanpa nama'} · ${part(TIERS, r.tier)}`),
         chip('mu', part(KINDS, r.kind)),
@@ -212,7 +212,7 @@
     if (selected === id) readThread(++threadTurn);
   }
 
-  const draftOf = (id) => drafts[id] || (drafts[id] = { body: '', messageId: '', sentBody: '', sending: false });
+  const draftOf = (id) => drafts[id] || (drafts[id] = { body: '', messageId: '', sentBody: '', status: '', sending: false });
   async function send(id) {
     const d = draftOf(id);
     const body = d.body.trim();
@@ -222,7 +222,7 @@
     d.sending = true;
     if (thread && thread.id === id) drawThread();
     try {
-      await app().rpc('admin_feedback_reply', { p_message_id: d.messageId, p_thread_id: id, p_body: body, p_status: null });
+      await app().rpc('admin_feedback_reply', { p_message_id: d.messageId, p_thread_id: id, p_body: body, p_status: d.status || null });
     } catch (e) {
       d.sending = false;
       app().fail(e);
@@ -230,7 +230,7 @@
       return;
     }
     delete drafts[id];
-    app().toast('Balasan terkirim.');
+    app().toast(d.status ? `Balasan terkirim. Status: ${STATUSES[d.status]}.` : 'Balasan terkirim.');
     after(id);
   }
 
@@ -243,13 +243,16 @@
     const sendBtn = el('button', { type: 'button', class: 'btn fb-send', disabled: draft.sending || !draft.body.trim(), onclick: () => send(t.id) }, draft.sending ? 'Mengirim…' : 'Kirim balasan');
     const box = el('textarea', { maxlength: '2000', rows: '3', 'aria-label': 'Balasan', placeholder: 'Tulis balasan. Pengguna melihatnya sebagai Tim Artosku.', value: draft.body, disabled: draft.sending });
     box.addEventListener('input', () => { draft.body = box.value; sendBtn.disabled = draft.sending || !box.value.trim(); });
+    // a status sent along with the reply: the person gets one notification for both
+    const along = el('select', { 'aria-label': 'Sekalian ubah status', disabled: draft.sending, onchange: (e) => (draft.status = e.target.value) },
+      [['', 'tidak diubah'], ['in_progress', STATUSES.in_progress], ['done', STATUSES.done]].map(([v, label]) => el('option', { value: v, selected: draft.status === v ? 'selected' : null }, label)));
     threadBox.replaceChildren(
       el('a', { class: 'fb-back', href: '#feedback' }, '‹ Daftar masukan'),
       el('h2', null, t.title || '(tanpa judul)'),
       el('div', { class: 'fb-sent' }, chip('mu', part(KINDS, t.kind)), el('span', null, t.created_at ? `dikirim ${date(t.created_at, { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(t.created_at)} WIB` : '')),
       el('div', { class: 'fb-ctl' }, el('span', { class: 'cl' }, 'Status'), el('div', { class: 'seg' }, buttons)),
       el('div', { class: 'fb-conv' }, (t.messages || []).map((m) => message(m, name))),
-      el('div', { class: 'fb-reply' }, box, el('div', { class: 'fb-ba' }, sendBtn)));
+      el('div', { class: 'fb-reply' }, box, el('div', { class: 'fb-ba' }, el('label', { class: 'fb-along' }, 'Sekalian ubah status', along), sendBtn)));
   }
 
   function drawUser() {

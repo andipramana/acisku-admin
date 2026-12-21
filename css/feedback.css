@@ -53,7 +53,9 @@
 .fb-zoom img{max-width:100%;max-height:100%}
 .fb-reply{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .fb-reply textarea{display:block;width:100%;resize:vertical;font-size:13px}
-.fb-ba{display:flex;justify-content:flex-end;margin-top:10px}
+.fb-ba{display:flex;justify-content:flex-end;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px}
+.fb-along{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--muted)}
+.fb-along select{padding:7px 8px;font-size:12px;border-radius:10px}
 .fb-send:disabled{opacity:.45;cursor:default}
 
 .fb-uname{font-weight:800;font-size:16px;margin-top:8px;overflow-wrap:anywhere}
