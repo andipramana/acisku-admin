@@ -1,0 +1,81 @@
+/* The page "Kritik & Saran" (list, thread, person) and its number in the menu. */
+.nav a span.i svg{display:block;width:17px;height:17px;margin:0 auto;fill:currentColor}
+.nbadge{margin-left:auto;min-width:20px;padding:0 6px;border-radius:999px;background:var(--green);color:var(--card);font-size:11px;font-weight:800;line-height:20px;text-align:center}
+.nbadge[hidden]{display:none}
+
+.main:has(.fb-page){max-width:none}
+.fb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.fb-head .btn{flex:none}
+.fb-cols{display:grid;grid-template-columns:386px minmax(0,1fr) 262px;gap:14px;align-items:start}
+.fb-cols>*{min-width:0}
+.fb-cols [hidden]{display:none}
+
+.fb-fl{display:grid;grid-template-columns:.95fr 1.05fr 1fr;gap:6px;margin:8px 0 10px}
+.fb-fl .fb-q{grid-column:1/-1}
+.fb-fl input,.fb-fl select{min-width:0;width:100%;padding:7px 10px;font-size:13px;border-radius:10px}
+.fb-fl select{padding:7px 2px 7px 5px;font-size:12px}
+.fb-fl .fb-un{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted)}
+.fb-fl .fb-un input{width:auto;accent-color:var(--green)}
+.fb-list.busy{opacity:.55}
+.fb-row{display:block;margin:0 -8px;padding:9px 8px;border-top:1px solid var(--line);font-size:13px;color:var(--ink);font-weight:500}
+.fb-row.on{background:var(--greenbg);border-radius:12px;border-top-color:transparent}
+.fb-row.on+.fb-row{border-top-color:transparent}
+.fb-a{display:flex;gap:8px;align-items:baseline}
+.fb-a b{flex:1;min-width:0;overflow-wrap:anywhere}
+.fb-a span{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.fb-p{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 5px}
+.fb-c{display:flex;gap:5px;align-items:center}
+.fb-nm{flex:1;min-width:0;font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-c .chip{white-space:nowrap}
+.fb-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px}
+.fb-row.on .chip.gr,.fb-row.on .chip.mu{background:var(--card)}
+.chip.g2{background:color-mix(in srgb,var(--green) 30%,var(--card));color:var(--ink)}
+.chip.dn{background:var(--line);color:var(--ink)}
+.card .fb-none{margin:14px 0}
+
+.fb-thread h2{margin:0 0 6px;font-size:16px;overflow-wrap:anywhere}
+.fb-back{display:none;margin-bottom:10px;font-size:13px}
+.fb-sent{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.fb-ctl{display:flex;align-items:center;gap:8px;margin:12px 0;padding-bottom:12px;border-bottom:1px solid var(--line);min-width:0}
+.fb-ctl .cl{font-size:11px;font-weight:700;color:var(--muted)}
+.fb-ctl .seg{min-width:0}
+.fb-conv{display:flex;flex-direction:column}
+.fb-m{max-width:82%;margin-top:10px;display:flex;flex-direction:column;align-items:flex-start}
+.fb-bb{font-size:13px;line-height:1.45;padding:10px 13px;border-radius:14px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+.fb-w{font-size:11px;color:var(--muted);font-weight:600;margin:3px 6px 0;overflow-wrap:anywhere;max-width:100%}
+.fb-team{align-self:flex-end;align-items:flex-end}
+.fb-team .fb-bb{background:var(--greenbg)}
+.fb-sys{text-align:center;color:var(--muted);font-size:11px;font-weight:600;margin:9px 0 1px}
+.fb-imgs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.fb-img{border:0;padding:0;background:var(--card);border-radius:10px;overflow:hidden;cursor:zoom-in}
+.fb-img img{display:block;max-width:220px;max-height:220px}
+.fb-zoom{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;cursor:zoom-out}
+.fb-zoom img{max-width:100%;max-height:100%}
+.fb-reply{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.fb-reply textarea{display:block;width:100%;resize:vertical;font-size:13px}
+.fb-ba{display:flex;justify-content:flex-end;margin-top:10px}
+.fb-send:disabled{opacity:.45;cursor:default}
+
+.fb-uname{font-weight:800;font-size:16px;margin-top:8px;overflow-wrap:anywhere}
+.fb-mail{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.fb-kv{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px 10px;font-size:13px;margin:14px 0 0}
+.fb-kv dt{color:var(--muted)}
+.fb-kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.fb-all{display:block;border:0;background:none;padding:0;color:var(--green);font-weight:700;cursor:pointer}
+
+@media(max-width:1250px){
+  .fb-cols{grid-template-columns:360px minmax(0,1fr)}
+  .fb-fl select{font-size:11.5px;padding-left:3px}
+  .fb-listcard{grid-row:span 2}
+  .fb-userbox{grid-column:2}
+}
+/* one column: a picked thread (also from a notification link) comes first, the list is one tap away */
+@media(max-width:900px){
+  .fb-cols{grid-template-columns:minmax(0,1fr)}
+  .fb-listcard{grid-row:auto}
+  .fb-userbox{grid-column:auto}
+  .fb-page:not(.fb-picked) .fb-thread,.fb-picked .fb-listcard{display:none}
+  .fb-back{display:block}
+  .fb-ctl{flex-wrap:wrap}
+  .fb-m{max-width:92%}
+}

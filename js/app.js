@@ -66,6 +66,16 @@
     if (error) fail(error);
   }
   async function signOut() { await sb.auth.signOut(); location.href = location.pathname; }
+  // A link to one thread (#feedback/<id>, from a notification) is kept through the Google sign-in, which drops the hash.
+  const LINK_KEY = 'admin-link';
+  function keepLink() { try { if (location.hash.startsWith('#feedback')) sessionStorage.setItem(LINK_KEY, location.hash); } catch (e) { /* private window */ } }
+  function restoreLink() {
+    try {
+      const h = sessionStorage.getItem(LINK_KEY);
+      sessionStorage.removeItem(LINK_KEY);
+      if (h && !location.hash) history.replaceState(null, '', location.pathname + h);
+    } catch (e) { /* private window */ }
+  }
 
   function showNotAdmin(email) {
     showGate(`<div style="font-size:34px">🚫</div><h2>Bukan akun admin</h2>
@@ -110,10 +120,11 @@
     try {
       const { data } = await sb.auth.getSession();
       if (history.replaceState && location.search) history.replaceState(null, '', location.pathname + location.hash);
-      if (!data.session) return showLogin();
+      if (!data.session) { keepLink(); return showLogin(); }
       const status = await rpc('admin_status');
       if (status === 'not_admin') return showNotAdmin(data.session.user.email);
       if (status === 'needs_mfa') return showMfa();
+      restoreLink();
       startApp(data.session);
     } catch (e) { showLogin(e.message || String(e)); }
   }
@@ -123,6 +134,7 @@
     ['ringkasan', '📊', 'Ringkasan', pgRingkasan],
     ['pengumuman', '📢', 'Pengumuman', pgPengumuman],
     ['pengguna', '👤', 'Pengguna', pgPengguna],
+    ['feedback', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.2L4 17.2V4h16v12zm-9-4h2v2h-2zm0-6h2v4h-2z"/></svg>', 'Kritik & Saran', pgFeedback],
     ['biaya', '💸', 'Biaya AI', pgBiaya],
     ['pemakaian', '🧾', 'Pemakaian AI', pgPemakaian],
     ['analisis', '🧠', 'Analisis AI', pgAnalisis],
@@ -140,7 +152,7 @@
     session = s;
     $('#gate').classList.remove('on'); $('#app').style.display = '';
     $('#me').textContent = s.user.email; $('#projref').textContent = new URL(cfg.url).hostname.split('.')[0];
-    const links = PAGES.map(([k, i, t]) => `<a href="#${k}" data-k="${k}"><span class="i">${i}</span>${t}</a>`).join('');
+    const links = PAGES.map(([k, i, t]) => `<a href="#${k}" data-k="${k}"><span class="i">${i}</span>${t}${k === 'feedback' ? '<b class="nbadge" data-badge="feedback" hidden></b>' : ''}</a>`).join('');
     $('#nav1').innerHTML = links; $('#nav2').innerHTML = links;
     applyTheme(getTheme());
     route();
@@ -150,12 +162,13 @@
   let keepY = null; // set by redraw(): where to scroll back to
   async function route() {
     if (!session) return;
-    const k = (location.hash || '#ringkasan').slice(1);
+    const k = (location.hash || '#ringkasan').slice(1).split('/')[0]; // a page may carry an id after a slash
     const page = PAGES.find((p) => p[0] === k) || PAGES[0];
     $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === page[0]));
     const seq = ++routeSeq;
     const y = keepY; keepY = null;
     stopPlay(); afterRender = null; rendering = true;
+    window.AdminFeedback.count();
     $('#main').innerHTML = '<div class="loading">Memuat…</div>';
     try {
       const html = await page[3]();
@@ -178,7 +191,7 @@
     const before = afterRender;
     afterRender = before ? () => { before(); f(); } : f;
   }
-  addEventListener('hashchange', route);
+  addEventListener('hashchange', () => { if (!(session && window.AdminFeedback.moved())) route(); });
 
   // ------------------------------------------------------------------ shared pieces
   // lists (js/list.js)
@@ -879,6 +892,7 @@
 
   // ------------------------------------------------------------------ Pengguna (the page itself is js/users.js)
   function pgPengguna() { return window.AdminUsers.page(); } // a declaration: PAGES above already refers to it
+  function pgFeedback() { return window.AdminFeedback.page(); } // js/feedback.js
   function tierModal(email, type) {
     openModal(`<h3 style="margin:0 0 6px">Ubah paket</h3><p class="hint">${esc(email)}</p>
       <div class="field"><label>Paket (hadiah)</label><select id="tiersel">${['free', 'pro', 'max'].map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></div>

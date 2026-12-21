@@ -23,4 +23,5 @@ lalu buka `http://localhost:8080`. Alamat itu harus ada di Supabase, Authenticat
 
 ## Berkas
 - `index.html`, `css/app.css`, `js/app.js`, `js/config.js`
+- `js/feedback.js`, `css/feedback.css`: menu Kritik & Saran; tautan ke satu utas `#feedback/<id>`
 - `preview/index.html`: rancangan tampilan dengan data contoh
