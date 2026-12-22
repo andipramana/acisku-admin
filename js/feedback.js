@@ -3,6 +3,10 @@
 (function () {
   'use strict';
   const PAGE = 20;
+  const BUCKET = 'feedback-images';
+  const IMAGES_MAX = 4;        // of one reply (the server checks it too)
+  const IMAGE_BYTES = 524288;  // the bucket takes no bigger file
+  const IMAGE_SIDE = 1600;
   const URL_SECONDS = 300; // signed image links are short lived; the picture itself stays in the page once loaded
   const KINDS = { complaint: 'Keluhan', idea: 'Ide fitur', question: 'Pertanyaan', other: 'Lainnya' };
   const STATUSES = { sent: 'Terkirim', read: 'Dibaca', in_progress: 'Dikerjakan', done: 'Selesai' };
@@ -18,7 +22,7 @@
   let listError = null;
   let selected = '';
   let thread = null;
-  const drafts = {}; // thread id -> { body, messageId, sentBody, sending }
+  const drafts = {}; // thread id -> { body, images: [{ id, blob, url, path }], preparing, messageId, sentKey, sending, phase }
   let listTurn = 0;
   let threadTurn = 0;
   let countTurn = 0;
@@ -212,23 +216,102 @@
     if (selected === id) readThread(++threadTurn);
   }
 
-  const draftOf = (id) => drafts[id] || (drafts[id] = { body: '', messageId: '', sentBody: '', status: '', sending: false });
+  const draftOf = (id) => drafts[id] || (drafts[id] = { body: '', images: [], preparing: 0, messageId: '', sentKey: '', status: '', sending: false, phase: '' });
+  const ready = (d) => !d.sending && !d.preparing && (!!d.body.trim() || d.images.length > 0);
+  const redraw = (id) => { if (thread && thread.id === id && root.isConnected) drawThread(); };
+
+  // ------------------------------------------------------------------ pictures of a reply
+  // Drawn again on a canvas: at most IMAGE_SIDE long, a JPEG of at most IMAGE_BYTES, and nothing of the file's metadata.
+  async function shrink(file) {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    try {
+      let side = Math.min(IMAGE_SIDE, Math.max(bitmap.width, bitmap.height));
+      for (;;) {
+        const k = side / Math.max(bitmap.width, bitmap.height);
+        const canvas = el('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * k));
+        canvas.height = Math.max(1, Math.round(bitmap.height * k));
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#fff'; // a transparent PNG would turn black
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        for (const quality of [0.85, 0.7, 0.55]) {
+          const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', quality));
+          if (blob && blob.size <= IMAGE_BYTES) return blob;
+        }
+        side = Math.floor(side * 0.75);
+        if (side < 200) break; // a small picture is tried once, at its own size
+      }
+      throw new Error('Gambar tidak bisa dikecilkan.');
+    } finally { bitmap.close(); }
+  }
+  async function addImages(id, files) {
+    const d = draftOf(id);
+    if (d.sending) return;
+    const room = IMAGES_MAX - d.images.length - d.preparing;
+    const picked = [...files].filter((f) => /^image\//.test(f.type));
+    if (picked.length > room) app().toast(`Paling banyak ${IMAGES_MAX} gambar.`);
+    const take = picked.slice(0, Math.max(0, room));
+    if (!take.length) return;
+    d.preparing += take.length;
+    redraw(id);
+    for (const file of take) {
+      try {
+        const blob = await shrink(file);
+        d.images.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), path: '' });
+      } catch (e) { app().fail('Gambar tidak bisa dibaca: ' + (e.message || e)); }
+      d.preparing -= 1;
+      redraw(id);
+    }
+  }
+  function removeImage(id, image) {
+    const d = draftOf(id);
+    if (d.sending) return;
+    d.images = d.images.filter((i) => i !== image);
+    URL.revokeObjectURL(image.url);
+    // already on the server and in no message: removed now, else the daily cleanup takes it
+    if (image.path) app().sb.storage.from(BUCKET).remove([image.path]).catch(() => {});
+    redraw(id);
+  }
+  // uploads what is not on the server yet; a picture that did arrive (answer lost) is not sent again
+  async function upload(d, owner, id) {
+    for (let n = 0; n < d.images.length; n++) {
+      const image = d.images[n];
+      if (image.path) continue;
+      d.phase = `Mengunggah gambar ${n + 1} dari ${d.images.length}…`;
+      redraw(id);
+      const path = `${owner}/${id}/${image.id}.jpg`;
+      const { error } = await app().sb.storage.from(BUCKET).upload(path, image.blob, { contentType: 'image/jpeg', upsert: false });
+      if (error && !/already exists|duplicate/i.test(error.message || '')) throw new Error('Gambar gagal diunggah: ' + error.message);
+      image.path = path;
+    }
+  }
+
   async function send(id) {
     const d = draftOf(id);
     const body = d.body.trim();
-    if (!body || d.sending) return;
-    // the same text sent again keeps its id, so a reply that did arrive is not stored twice
-    if (!d.messageId || d.sentBody !== body) { d.messageId = crypto.randomUUID(); d.sentBody = body; }
+    const owner = thread && thread.id === id ? thread.user_id : '';
+    if (!ready(d) || !owner) return;
+    // the same reply sent again keeps its id, so one that did arrive is not stored twice
+    const key = JSON.stringify([body, d.images.map((i) => i.id)]);
+    if (!d.messageId || d.sentKey !== key) { d.messageId = crypto.randomUUID(); d.sentKey = key; }
     d.sending = true;
-    if (thread && thread.id === id) drawThread();
+    d.phase = 'Mengirim…';
+    redraw(id);
     try {
-      await app().rpc('admin_feedback_reply', { p_message_id: d.messageId, p_thread_id: id, p_body: body, p_status: d.status || null });
+      await upload(d, owner, id);
+      d.phase = 'Mengirim…';
+      redraw(id);
+      const args = { p_message_id: d.messageId, p_thread_id: id, p_body: body, p_status: d.status || null };
+      if (d.images.length) args.p_images = d.images.map((i) => i.path);
+      await app().rpc('admin_feedback_reply', args);
     } catch (e) {
       d.sending = false;
       app().fail(e);
-      if (thread && thread.id === id && root.isConnected) drawThread();
+      redraw(id);
       return;
     }
+    d.images.forEach((i) => URL.revokeObjectURL(i.url));
     delete drafts[id];
     app().toast(d.status ? `Balasan terkirim. Status: ${STATUSES[d.status]}.` : 'Balasan terkirim.');
     after(id);
@@ -240,9 +323,22 @@
     const name = (t.user && (t.user.name || t.user.email)) || t.name || t.email || 'Pengguna';
     const buttons = Object.entries(STATUSES).map(([v, label]) => el('button', { type: 'button', class: t.status === v ? 'on' : '', 'data-status': v }, label));
     buttons.forEach((b) => b.addEventListener('click', () => setStatus(b.dataset.status, buttons)));
-    const sendBtn = el('button', { type: 'button', class: 'btn fb-send', disabled: draft.sending || !draft.body.trim(), onclick: () => send(t.id) }, draft.sending ? 'Mengirim…' : 'Kirim balasan');
+    const sendBtn = el('button', { type: 'button', class: 'btn fb-send', disabled: !ready(draft), onclick: () => send(t.id) }, draft.sending ? draft.phase || 'Mengirim…' : 'Kirim balasan');
     const box = el('textarea', { maxlength: '2000', rows: '3', 'aria-label': 'Balasan', placeholder: 'Tulis balasan. Pengguna melihatnya sebagai Tim Artosku.', value: draft.body, disabled: draft.sending });
-    box.addEventListener('input', () => { draft.body = box.value; sendBtn.disabled = draft.sending || !box.value.trim(); });
+    box.addEventListener('input', () => { draft.body = box.value; sendBtn.disabled = !ready(draft); });
+    box.addEventListener('paste', (e) => {
+      const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+      if (!files.length) return; // text pastes as usual
+      e.preventDefault();
+      addImages(t.id, files);
+    });
+    const picker = el('input', { type: 'file', accept: 'image/*', multiple: 'multiple', hidden: true });
+    picker.addEventListener('change', () => { addImages(t.id, picker.files); picker.value = ''; });
+    const full = draft.images.length + draft.preparing >= IMAGES_MAX;
+    const attach = el('button', { type: 'button', class: 'btn sm sec fb-attach', disabled: draft.sending || full, onclick: () => picker.click() }, 'Tambah gambar');
+    const previews = draft.images.map((i) => el('div', { class: 'fb-pv' },
+      el('button', { type: 'button', class: 'fb-img', onclick: () => zoom(i.url) }, el('img', { src: i.url, alt: 'Gambar yang akan dikirim' })),
+      el('button', { type: 'button', class: 'fb-x', 'aria-label': 'Hapus gambar', disabled: draft.sending, onclick: () => removeImage(t.id, i) }, '×')));
     // a status sent along with the reply: the person gets one notification for both
     const along = el('select', { 'aria-label': 'Sekalian ubah status', disabled: draft.sending, onchange: (e) => (draft.status = e.target.value) },
       [['', 'tidak diubah'], ['in_progress', STATUSES.in_progress], ['done', STATUSES.done]].map(([v, label]) => el('option', { value: v, selected: draft.status === v ? 'selected' : null }, label)));
@@ -252,7 +348,9 @@
       el('div', { class: 'fb-sent' }, chip('mu', part(KINDS, t.kind)), el('span', null, t.created_at ? `dikirim ${date(t.created_at, { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(t.created_at)} WIB` : '')),
       el('div', { class: 'fb-ctl' }, el('span', { class: 'cl' }, 'Status'), el('div', { class: 'seg' }, buttons)),
       el('div', { class: 'fb-conv' }, (t.messages || []).map((m) => message(m, name))),
-      el('div', { class: 'fb-reply' }, box, el('div', { class: 'fb-ba' }, el('label', { class: 'fb-along' }, 'Sekalian ubah status', along), sendBtn)));
+      el('div', { class: 'fb-reply' }, box,
+        draft.images.length || draft.preparing ? el('div', { class: 'fb-pvs' }, previews, draft.preparing ? el('span', { class: 'hint' }, 'Menyiapkan gambar…') : null) : null,
+        el('div', { class: 'fb-ba' }, attach, picker, el('span', { class: 'hint fb-tip' }, 'atau tempel (Ctrl+V)'), el('label', { class: 'fb-along' }, 'Sekalian ubah status', along), sendBtn)));
   }
 
   function drawUser() {

@@ -54,6 +54,11 @@
 .fb-reply{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .fb-reply textarea{display:block;width:100%;resize:vertical;font-size:13px}
 .fb-ba{display:flex;justify-content:flex-end;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:10px}
+.fb-pvs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.fb-pv{position:relative}
+.fb-pv .fb-img img{width:72px;height:72px;object-fit:cover}
+.fb-x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border:0;border-radius:50%;background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer;line-height:1;font-size:15px;color:inherit}
+.fb-attach{margin-right:0}.fb-tip{margin-right:auto}
 .fb-along{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--muted)}
 .fb-along select{padding:7px 8px;font-size:12px;border-radius:10px}
 .fb-send:disabled{opacity:.45;cursor:default}
