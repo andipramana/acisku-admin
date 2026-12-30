@@ -2,7 +2,9 @@
 (function () {
   'use strict';
   const app = () => window.AdminApp;
-  const PLATFORMS = [['ig', 'Instagram'], ['tiktok', 'TikTok'], ['threads', 'Threads'], ['fb', 'Facebook'], ['wa', 'WhatsApp'], ['x', 'X'], ['yt', 'YouTube'], ['google', 'Google'], ['bing', 'Bing'], ['lainnya', 'Lainnya']];
+  const PLATFORMS = [['ig', 'Instagram'], ['tiktok', 'TikTok'], ['threads', 'Threads'], ['fb', 'Facebook'], ['wa', 'WhatsApp'], ['x', 'X'], ['yt', 'YouTube'], ['google', 'Google'], ['bing', 'Bing'], ['lainnya', 'Lainnya'],
+    ['langsung', 'Langsung / tidak diketahui'], ['situs', 'Situs lain']];
+  const NOT_FOR_LINKS = ['langsung', 'situs']; // detected by the website, never chosen for a link
   const NAME = Object.fromEntries(PLATFORMS);
   const SITE = 'https://artosku.my.id/?s=';
   let days = 7;
@@ -11,14 +13,19 @@
   let data = null;
   let showArchived = false;
 
-  const platformOf = (s) => { const p = String(s).split('-')[0]; return p !== 'lainnya' && NAME[p] ? p : 'lainnya'; };
+  const platformOf = (s) => {
+    if (s === 'langsung') return 'langsung';
+    if (String(s).startsWith('web-')) return 'situs';
+    const p = String(s).split('-')[0];
+    return p !== 'situs' && NAME[p] ? p : 'lainnya';
+  };
   const pct = (taps, visits) => (visits ? Math.round((taps / visits) * 100) + '%' : '-');
   const slug = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const linkOf = (s) => (data.links || []).find((l) => l.source === s);
   const safeUrl = (u) => (/^https:\/\//.test(u || '') ? u : '');
   const sourceName = (s, platform) => {
     const l = linkOf(s);
-    if (s === platform) return 'tanpa link khusus';
+    if (s === platform) return s === 'langsung' || s === 'lainnya' ? s : 'tanpa link khusus';
     return l ? l.label : s;
   };
   const sourceCell = (s, platform) => {
@@ -101,7 +108,7 @@
       <div class="card" style="margin-bottom:14px"><h3>Per sumber</h3><p class="hint">Ketuk nama medsos untuk melihat tiap postingan. Urut dari ketukan Play terbanyak.</p>${tableHtml(all)}</div>
       <div class="card" style="margin-bottom:14px"><h3>Buat link</h3>
         <form id="visitform">
-          <div class="row2"><div class="field"><label for="vl-platform">Medsos</label><select id="vl-platform">${PLATFORMS.map(([p, n]) => `<option value="${p}">${n}</option>`).join('')}</select></div>
+          <div class="row2"><div class="field"><label for="vl-platform">Medsos</label><select id="vl-platform">${PLATFORMS.filter(([p]) => !NOT_FOR_LINKS.includes(p)).map(([p, n]) => `<option value="${p}">${n}</option>`).join('')}</select></div>
           <div class="field"><label for="vl-label">Nama postingan</label><input id="vl-label" maxlength="80" placeholder="mis. video paus" required></div></div>
           <div class="row2"><div class="field"><label for="vl-code">Kode</label><input id="vl-code" maxlength="40" pattern="[a-z0-9][a-z0-9-]*" required></div>
           <div class="field"><label for="vl-url">Alamat postingan (opsional)</label><input id="vl-url" type="url" maxlength="500" placeholder="https://"></div></div>
